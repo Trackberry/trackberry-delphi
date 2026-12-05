@@ -4,9 +4,9 @@ The official client for the [Trackberry API](https://trackberry.com/learn/docs),
 
 The models and one API class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
 
-## Install
+## Installation
 
-There is no package manager step: copy or clone the repository and add these folders to your compiler's unit search path.
+Every route puts the same three folders on your compiler's unit search path (the library has no other dependencies):
 
 ```
 src
@@ -14,8 +14,37 @@ src/runtime
 src/generated
 ```
 
-- **Delphi 2009 or later**: add them under Project, Options, Delphi Compiler, Search path (or the library path). HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
-- **Free Pascal 3.2.2**: compile with `-MDELPHIUNICODE` (UnicodeString, Delphi-style units) and `-Fusrc -Fusrc/runtime -Fusrc/generated`. On Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
+### GitHub release or git submodule
+
+Download `trackberry-delphi-X.Y.Z.zip` from the [releases page](https://github.com/Trackberry/trackberry-delphi/releases) and unzip it, or add the repository as a submodule (`git submodule add https://github.com/Trackberry/trackberry-delphi libs/trackberry-delphi`, then check out a release tag). Then add the three folders:
+
+- **Delphi 2009 or later**: Project, Options, Delphi Compiler, Search path (or Tools, Options, Language, Delphi, Library, Library path for every project).
+- **Free Pascal 3.2.2**: compile with `-MDELPHIUNICODE -Fusrc -Fusrc/runtime -Fusrc/generated` (the folders relative to where you unpacked the library).
+
+### Boss
+
+With [Boss](https://github.com/HashLoad/boss):
+
+```sh
+boss install github.com/Trackberry/trackberry-delphi
+```
+
+`boss.json` sets `mainsrc` to `src/`, and Boss walks that folder recursively, so all three folders reach the search path. Boss installs the latest tag; pin one with `boss install github.com/Trackberry/trackberry-delphi:0.1.0`.
+
+### Delphinus
+
+In the Delphi IDE, open Delphinus (Tools, Delphinus) and install "Trackberry API client" (Delphinus finds it through the badge below). `Delphinus.Install.json` copies `src` and adds the three folders to the search and browsing paths of the Win32 and Win64 platforms; there is no design-time package to compile.
+
+[![Delphinus-Support](https://img.shields.io/badge/Delphinus-Support-blue)](https://github.com/Memnarch/Delphinus/wiki/Delphinus-Support)
+
+### Lazarus
+
+Open `packages/lazarus/trackberry.lpk` in Lazarus (Package, Open Package File) and add the package to your project's requirements, or build it from the command line with `lazbuild packages/lazarus/trackberry.lpk`. It depends on FCL only, not the LCL. Add `trackberry` under Project, Project Inspector, Required Packages, and the package's output folder (the compiled units) is on your project's unit path.
+
+### Compilers and platforms
+
+- **Delphi 2009 or later**: HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
+- **Free Pascal 3.2.2**: on Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
 
 Tested with Free Pascal 3.2.2 on Linux and Windows in CI. The sources are written for Delphi 2009 and later but are not compiled with Delphi in CI.
 
@@ -253,6 +282,17 @@ bin/regenerate
 ```
 
 clones [openapi-pascal](https://github.com/Trackberry/openapi-pascal) at the commit in `openapi-pascal.version` (or uses `OPENAPI_PASCAL_DIR=/path/to/checkout`, which must be at that commit), copies its `runtime/` into `src/runtime`, and regenerates `src/generated` from `openapi/openapi.json`. It needs git and Ruby (CI uses 4.0). CI runs it and fails on any difference, so never edit those two folders by hand. A spec change arrives as a pull request that updates `openapi/`, runs `bin/regenerate`, and commits the result; moving to a newer generator is a change of `openapi-pascal.version` the same way.
+
+## Releasing
+
+Versions follow [semantic versioning](https://semver.org/); tags are `vX.Y.Z`. To release:
+
+1. Bump the version in `TrackberrySdkVersion` (`src/Trackberry.Client.pas`), `boss.json`, `packages/lazarus/trackberry.lpk` (Major, Minor, Release) and, if it has a `version` field, `Delphinus.Info.json`. Add a `## X.Y.Z` section at the top of `CHANGELOG.md`.
+2. Run `scripts/check-version.sh`: it fails when any of them disagree. CI runs it on every push.
+3. Merge to `main`.
+4. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+The tag runs the release workflow: the full CI (Linux and Windows, Prism smoke tests, the regenerate check), then `scripts/check-version.sh vX.Y.Z`, then a GitHub release with `trackberry-delphi-X.Y.Z.zip` (`src`, `examples`, `packages`, `boss.json`, the Delphinus files, README, LICENSE and CHANGELOG) and that version's CHANGELOG section as the notes. Boss and Delphinus read the tag from GitHub, so there is no registry step.
 
 ## Licence
 

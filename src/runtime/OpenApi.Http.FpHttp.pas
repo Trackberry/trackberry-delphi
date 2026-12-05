@@ -13,11 +13,15 @@ unit OpenApi.Http.FpHttp;
   instead of connecting unverified. Redirects are not followed.
 
   FPC 3.2.2's openssl unit only knows library names up to OpenSSL 1.1; this
-  unit teaches it libssl.so.3 / libssl.3.dylib before the first use. }
+  unit teaches it libssl.so.3 / libssl.3.dylib before the first use (not on
+  Windows: there FPC's own names apply, see README). }
 
 {$IFNDEF FPC}
   {$MESSAGE ERROR 'OpenApi.Http.FpHttp is for Free Pascal only'}
 {$ENDIF}
+
+{ Same condition as FPC 3.2.2's openssl.pas uses for DLLVersions (not Windows, not OS/2). }
+{$IF NOT DEFINED(WINDOWS) AND NOT DEFINED(OS2)}{$DEFINE OPENAPI_PATCH_SSL_NAMES}{$ENDIF}
 
 interface
 
@@ -76,8 +80,10 @@ end;
 
 { ---- OpenSSL library discovery ---- }
 
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
 var
   LibrariesPrepared: Boolean = False;
+  LibrariesLock: TRTLCriticalSection;
 
 { Teaches FPC's openssl unit about OpenSSL 3 (it probes library names up to 1.1 only)
   and, on macOS, about the Homebrew/MacPorts directories (dlopen does not search them). }
@@ -90,50 +96,60 @@ var
   D: string;
 {$ENDIF}
 begin
-  if LibrariesPrepared then
-    Exit;
-  LibrariesPrepared := True;
-  // DLLVersions is tried in order ('' = libssl.so / libssl.dylib first); put .3 right
-  // after '', dropping the last (0.9.1) entry to keep the fixed array size.
-  if DLLVersions[2] <> AnsiString('.3') then
-  begin
-    for I := 1 to 19 do
-      Old[I] := DLLVersions[I];
-    for I := 3 to 19 do
-      DLLVersions[I] := Old[I - 1];
-    DLLVersions[2] := AnsiString('.3');
-  end;
-{$IFDEF DARWIN}
-  SetLength(Dirs, 7);
-  Dirs[0] := OpenSslLibDir;
-  Dirs[1] := '/opt/homebrew/opt/openssl@3/lib';
-  Dirs[2] := '/usr/local/opt/openssl@3/lib';
-  Dirs[3] := '/opt/local/libexec/openssl3/lib';
-  Dirs[4] := '/opt/homebrew/opt/openssl@1.1/lib';
-  Dirs[5] := '/usr/local/opt/openssl@1.1/lib';
-  Dirs[6] := '/opt/local/libexec/openssl11/lib';
-  for I := 0 to High(Dirs) do
-  begin
-    D := Dirs[I];
-    if D = '' then
-      Continue;
-    // an absolute prefix makes sure we load this directory's library and not an unrelated
-    // libssl.dylib on the path (OpenSSL 4, LibreSSL). The openssl unit appends the version
-    // ('.3', then '.1.1') and '.dylib' itself.
-    if (FileExists(D + '/libssl.3.dylib') and FileExists(D + '/libcrypto.3.dylib'))
-      or (FileExists(D + '/libssl.1.1.dylib') and FileExists(D + '/libcrypto.1.1.dylib')) then
+  // always under the lock: no unlocked fast path (the cost is nothing next to a handshake)
+  EnterCriticalSection(LibrariesLock);
+  try
+    if LibrariesPrepared then
+      Exit;
+    // DLLVersions is tried in order ('' = libssl.so / libssl.dylib first); put .3 right
+    // after '', dropping the last (0.9.1) entry to keep the fixed array size.
+    if DLLVersions[2] <> AnsiString('.3') then
     begin
-      DLLSSLName := ToWire(D + '/libssl');
-      DLLUtilName := ToWire(D + '/libcrypto');
-      Break;
+      for I := 1 to 19 do
+        Old[I] := DLLVersions[I];
+      for I := 3 to 19 do
+        DLLVersions[I] := Old[I - 1];
+      DLLVersions[2] := AnsiString('.3');
     end;
-  end;
+{$IFDEF DARWIN}
+    SetLength(Dirs, 7);
+    Dirs[0] := OpenSslLibDir;
+    Dirs[1] := '/opt/homebrew/opt/openssl@3/lib';
+    Dirs[2] := '/usr/local/opt/openssl@3/lib';
+    Dirs[3] := '/opt/local/libexec/openssl3/lib';
+    Dirs[4] := '/opt/homebrew/opt/openssl@1.1/lib';
+    Dirs[5] := '/usr/local/opt/openssl@1.1/lib';
+    Dirs[6] := '/opt/local/libexec/openssl11/lib';
+    for I := 0 to High(Dirs) do
+    begin
+      D := Dirs[I];
+      if D = '' then
+        Continue;
+      // an absolute prefix makes sure we load this directory's library and not an unrelated
+      // libssl.dylib on the path (OpenSSL 4, LibreSSL). The openssl unit appends the version
+      // ('.3', then '.1.1') and '.dylib' itself.
+      if (FileExists(D + '/libssl.3.dylib') and FileExists(D + '/libcrypto.3.dylib'))
+        or (FileExists(D + '/libssl.1.1.dylib') and FileExists(D + '/libcrypto.1.1.dylib')) then
+      begin
+        DLLSSLName := ToWire(D + '/libssl');
+        DLLUtilName := ToWire(D + '/libcrypto');
+        Break;
+      end;
+    end;
 {$ENDIF}
+    // set last: another thread that sees the flag may use the names at once
+    LibrariesPrepared := True;
+  finally
+    LeaveCriticalSection(LibrariesLock);
+  end;
 end;
+{$ENDIF}
 
 procedure EnsureOpenSsl;
 begin
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
   PrepareLibraryNames;
+{$ENDIF}
   if not IsSSLloaded then
     if not InitSSLInterface then
       raise EHttpTransportError.CreateTransport(
@@ -246,6 +262,7 @@ var
   SetFlags: TParamSetHostflags;
   Host, Fallback: AnsiString;
   FallbackFile: string;
+  FileArg, PathArg: PAnsiChar;
 begin
   Result := inherited InitContext(NeedCertificate);
   if (not Result) or FSkipVerify then
@@ -274,7 +291,15 @@ begin
   // trust store
   if (FCaFile <> '') or (FCaPath <> '') then
   begin
-    if LoadLoc(Ctx, PAnsiChar(FCaFile), PAnsiChar(FCaPath)) <> 1 then
+    // OpenSSL 3 rejects an empty string for either argument: pass nil for the one not set
+    // (PAnsiChar('') is a non-nil pointer to a NUL in FPC)
+    FileArg := nil;
+    PathArg := nil;
+    if FCaFile <> '' then
+      FileArg := PAnsiChar(FCaFile);
+    if FCaPath <> '' then
+      PathArg := PAnsiChar(FCaPath);
+    if LoadLoc(Ctx, FileArg, PathArg) <> 1 then
       FailTls('TLS setup failed: cannot load the CA certificates from CaFile/CaPath');
   end
   else
@@ -393,5 +418,13 @@ begin
     Client.Free;
   end;
 end;
+
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
+initialization
+  InitCriticalSection(LibrariesLock);
+
+finalization
+  DoneCriticalSection(LibrariesLock);
+{$ENDIF}
 
 end.

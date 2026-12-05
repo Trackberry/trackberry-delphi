@@ -8,3 +8,4 @@ bin/* text eol=lf
 *.pas text eol=crlf
 *.dpr text eol=crlf
 *.inc text eol=crlf
+*.lpk text eol=lf

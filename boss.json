@@ -1,0 +1,9 @@
+{
+  "name": "trackberry-delphi",
+  "description": "The official Trackberry API client for Delphi 2009+ and Free Pascal 3.2.2",
+  "version": "0.1.0",
+  "homepage": "https://github.com/Trackberry/trackberry-delphi",
+  "mainsrc": "src/",
+  "browsingpath": "src/",
+  "dependencies": {}
+}

@@ -1,0 +1,26 @@
+{
+	"source_folders":
+	[
+		{
+			"folder": "src",
+			"recursive": true,
+			"filter": "*.pas"
+		}
+	],
+
+	"search_pathes":
+	[
+		{
+			"pathes": "src;src\\runtime;src\\generated",
+			"platforms": "Win32;Win64"
+		}
+	],
+
+	"browsing_pathes":
+	[
+		{
+			"pathes": "src;src\\runtime;src\\generated",
+			"platforms": "Win32;Win64"
+		}
+	]
+}

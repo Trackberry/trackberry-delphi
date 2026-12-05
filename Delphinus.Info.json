@@ -1,0 +1,9 @@
+{
+	"id": "{994EA09C-1276-40A9-BECA-6FC13A5C24DC}",
+	"name": "Trackberry API client",
+	"license_type": "MIT",
+	"license_file": "LICENSE",
+	"platforms": "Win32;Win64",
+	"compiler_min": 20,
+	"package_compiler_min": 20
+}

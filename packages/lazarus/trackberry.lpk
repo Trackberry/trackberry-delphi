@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Package Version="5">
+    <PathDelim Value="/"/>
+    <Name Value="trackberry"/>
+    <Type Value="RunTimeOnly"/>
+    <Author Value="Trackberry"/>
+    <CompilerOptions>
+      <Version Value="11"/>
+      <PathDelim Value="/"/>
+      <SearchPaths>
+        <OtherUnitFiles Value="../../src;../../src/runtime;../../src/generated"/>
+        <UnitOutputDirectory Value="lib/$(TargetCPU)-$(TargetOS)"/>
+      </SearchPaths>
+      <Parsing>
+        <SyntaxOptions>
+          <SyntaxMode Value="DelphiUnicode"/>
+        </SyntaxOptions>
+      </Parsing>
+    </CompilerOptions>
+    <Description Value="The official Trackberry API client for Free Pascal (and Delphi): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification. FCL only, no LCL."/>
+    <License Value="MIT"/>
+    <Version Major="0" Minor="1" Release="0"/>
+    <Files Count="11">
+      <Item1>
+        <Filename Value="../../src/Trackberry.Client.pas"/>
+        <UnitName Value="Trackberry.Client"/>
+      </Item1>
+      <Item2>
+        <Filename Value="../../src/Trackberry.Webhooks.pas"/>
+        <UnitName Value="Trackberry.Webhooks"/>
+      </Item2>
+      <Item3>
+        <Filename Value="../../src/runtime/OpenApi.Client.pas"/>
+        <UnitName Value="OpenApi.Client"/>
+      </Item3>
+      <Item4>
+        <Filename Value="../../src/runtime/OpenApi.Hash.pas"/>
+        <UnitName Value="OpenApi.Hash"/>
+      </Item4>
+      <Item5>
+        <Filename Value="../../src/runtime/OpenApi.Http.FpHttp.pas"/>
+        <UnitName Value="OpenApi.Http.FpHttp"/>
+        <AddToUsesPkgSection Value="False"/>
+      </Item5>
+      <Item6>
+        <Filename Value="../../src/runtime/OpenApi.Http.WinHttp.pas"/>
+        <UnitName Value="OpenApi.Http.WinHttp"/>
+        <AddToUsesPkgSection Value="False"/>
+      </Item6>
+      <Item7>
+        <Filename Value="../../src/runtime/OpenApi.Http.pas"/>
+        <UnitName Value="OpenApi.Http"/>
+      </Item7>
+      <Item8>
+        <Filename Value="../../src/runtime/OpenApi.Json.pas"/>
+        <UnitName Value="OpenApi.Json"/>
+      </Item8>
+      <Item9>
+        <Filename Value="../../src/runtime/OpenApi.Types.pas"/>
+        <UnitName Value="OpenApi.Types"/>
+      </Item9>
+      <Item10>
+        <Filename Value="../../src/generated/Trackberry.Api.pas"/>
+        <UnitName Value="Trackberry.Api"/>
+      </Item10>
+      <Item11>
+        <Filename Value="../../src/generated/Trackberry.Models.pas"/>
+        <UnitName Value="Trackberry.Models"/>
+      </Item11>
+    </Files>
+    <RequiredPkgs Count="1">
+      <Item1>
+        <PackageName Value="FCL"/>
+      </Item1>
+    </RequiredPkgs>
+    <UsageOptions>
+      <UnitPath Value="$(PkgOutDir)"/>
+    </UsageOptions>
+    <PublishOptions>
+      <Version Value="2"/>
+      <UseFileFilters Value="True"/>
+    </PublishOptions>
+  </Package>
+</CONFIG>
