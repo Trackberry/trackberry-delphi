@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Recurring: compiles the test suite with Free Pascal (and heaptrc) and runs it. Exits non-zero
-# when compilation fails, an assertion fails, or heaptrc reports unfreed memory.
+# Recurring: compiles the test suite and the example with Free Pascal (heaptrc on, all warnings
+# and hints on) and runs the suite. Exits non-zero when compilation fails or prints any warning
+# or hint (scripts/check-fpc-output.sh), an assertion fails, or heaptrc reports unfreed memory.
+# The Delphi-only files (examples/VclDemo, tools/DelphiCheck, packages/delphi) are not compiled.
 #
 #   scripts/test.sh
 #
@@ -16,20 +18,28 @@ FPC="${FPC:-$(command -v fpc || echo /opt/homebrew/bin/fpc)}"
 # non-ASCII literal is read differently there. Write characters as #$00E9 etc.
 # (The generated units and the vendored runtime are checked by their own generator and tests.)
 TAB="$(printf '\t\r')"
-BAD="$(LC_ALL=C grep -l "[^ -~$TAB]" src/*.pas tests/*.pas tests/*.dpr examples/*.dpr 2> /dev/null || true)"
+BAD="$(LC_ALL=C grep -l "[^ -~$TAB]" src/*.pas tests/*.pas tests/*.dpr examples/*.dpr examples/VclDemo/* tools/DelphiCheck/* 2> /dev/null || true)"
 if [ -n "$BAD" ]; then
   echo "Non-ASCII bytes found (use #\$XXXX character codes instead):" >&2
   echo "$BAD" >&2
   exit 1
 fi
 
-mkdir -p build/units
-if ! "$FPC" -MDELPHIUNICODE -Sh -O1 -gh -vew -Fusrc -Fusrc/runtime -Fusrc/generated -Futests \
-  -FEbuild -FUbuild/units tests/TrackberryTests.dpr > build/compile.log 2>&1; then
+mkdir -p build/units build/example
+FLAGS="-MDELPHIUNICODE -Sh -vewnh -Fusrc -Fusrc/runtime -Fusrc/generated -FUbuild/units"
+# -B: a unit compiled earlier prints its warnings only once, so rebuild everything every time.
+if ! "$FPC" -B $FLAGS -O1 -gh -Futests -FEbuild tests/TrackberryTests.dpr > build/compile.log 2>&1; then
   cat build/compile.log >&2
   echo "compilation failed" >&2
   exit 1
 fi
+scripts/check-fpc-output.sh build/compile.log || { echo "the test suite must compile without warnings or hints" >&2; exit 1; }
+if ! "$FPC" $FLAGS -FEbuild/example examples/ErpPolling.dpr > build/example.log 2>&1; then
+  cat build/example.log >&2
+  echo "the example failed to compile" >&2
+  exit 1
+fi
+scripts/check-fpc-output.sh build/example.log || { echo "the example must compile without warnings or hints" >&2; exit 1; }
 tail -n 3 build/compile.log
 
 exe=build/TrackberryTests

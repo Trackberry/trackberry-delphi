@@ -4,8 +4,10 @@ name: CI
 # with Free Pascal on Linux and Windows, runs the unit tests and the smoke tests against a Prism
 # mock of openapi/openapi.json (deterministic, no secrets), and checks that src/generated and
 # src/runtime are exactly what bin/regenerate writes, that the version strings agree, and that the
-# Lazarus package builds. Delphi itself is not in CI: the sources
-# follow the dialect rules of openapi-pascal's CONTRACT.md, which both compilers accept.
+# Lazarus package builds. Any compiler warning or hint fails the build. Delphi itself is not in CI
+# (the baseline is Delphi 10 Seattle and later): the sources follow the dialect rules of
+# openapi-pascal's CONTRACT.md, which both compilers accept, and tools/DelphiCheck is compiled in
+# the Delphi IDE before each release (see README).
 on:
   pull_request:
   push:
@@ -73,13 +75,9 @@ jobs:
           for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$port/" && exit 0; sleep 1; done
           cat prism.log; exit 1
 
-      - name: Unit and smoke tests
+      # Also builds examples/ErpPolling.dpr. Any compiler warning or hint fails the step.
+      - name: Unit and smoke tests (and the example)
         run: scripts/test.sh
-
-      - name: Build the example
-        run: |
-          mkdir -p build/example
-          fpc -MDELPHIUNICODE -Sh -vew -Fusrc -Fusrc/runtime -Fusrc/generated -FEbuild/example -FUbuild/units examples/ErpPolling.dpr
 
       # Lazarus is on the Windows leg only (gcarreno/setup-lazarus); it puts lazbuild on PATH.
       - name: Build the Lazarus package
@@ -87,7 +85,7 @@ jobs:
         run: |
           lazbuild packages/lazarus/trackberry.lpk
           # lazbuild exits 0 even when the package lists no files, so check the units were built.
-          for unit in trackberry.client trackberry.webhooks trackberry.api trackberry.models openapi.client openapi.http openapi.json; do
+          for unit in trackberry.client trackberry.webhooks trackberry.api.shipments trackberry.api.webhooks trackberry.models trackberry.runtime.client trackberry.runtime.http trackberry.runtime.http.fphttp trackberry.runtime.json trackberry.runtime.types; do
             if ! find packages/lazarus/lib -iname "$unit.ppu" | grep -q .; then
               echo "::error::lazbuild did not compile $unit"
               exit 1

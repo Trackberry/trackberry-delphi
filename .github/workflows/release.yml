@@ -41,7 +41,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           git archive --format=zip --prefix="trackberry-delphi-$version/" \
             -o "trackberry-delphi-$version.zip" HEAD \
-            src examples packages boss.json Delphinus.Info.json Delphinus.Install.json \
+            src examples packages tools boss.json Delphinus.Info.json Delphinus.Install.json \
             README.md LICENSE CHANGELOG.md
           unzip -l "trackberry-delphi-$version.zip"
 
