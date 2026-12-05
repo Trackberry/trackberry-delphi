@@ -1,8 +1,8 @@
 # Trackberry for Delphi and Free Pascal
 
-The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi (written for 2009 and later) and Free Pascal 3.2.2: shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
+The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi 10 Seattle and later and Free Pascal 3.2.2: shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
 
-The models and one API class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
+The models and one API unit and class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
 
 ## Installation
 
@@ -18,8 +18,12 @@ src/generated
 
 Download `trackberry-delphi-X.Y.Z.zip` from the [releases page](https://github.com/Trackberry/trackberry-delphi/releases) and unzip it, or add the repository as a submodule (`git submodule add https://github.com/Trackberry/trackberry-delphi libs/trackberry-delphi`, then check out a release tag). Then add the three folders:
 
-- **Delphi 2009 or later**: Project, Options, Delphi Compiler, Search path (or Tools, Options, Language, Delphi, Library, Library path for every project).
+- **Delphi 10 Seattle or later**: Project, Options, Delphi Compiler, Search path (or Tools, Options, Language, Delphi, Library, Library path for every project).
 - **Free Pascal 3.2.2**: compile with `-MDELPHIUNICODE -Fusrc -Fusrc/runtime -Fusrc/generated` (the folders relative to where you unpacked the library).
+
+### Delphi package (Windows)
+
+`packages/delphi/TrackberryClient.dpk` (with `TrackberryClient.dproj`) is a runtime-only package that requires `rtl` and nothing else. Open the `.dproj` in Delphi 10 Seattle or later, build it for Win32 and/or Win64, and add the `src`, `src/runtime` and `src/generated` folders to your project's search path (or add the three folders to the library path once). It contains every unit except `Trackberry.Runtime.Http.FpHttp`, which is Free Pascal only. `Trackberry.Runtime.Http.WinHttp` is Windows only (it stops the compile on any other target), so the package targets Win32 and Win64. For macOS, iOS, Android and Linux (FireMonkey or console) skip the package and put the three source folders on the search path: `DefaultTransport` then uses `Trackberry.Runtime.Http.NetHttp` (see Compilers and platforms).
 
 ### Boss
 
@@ -43,18 +47,19 @@ Open `packages/lazarus/trackberry.lpk` in Lazarus (Package, Open Package File) a
 
 ### Compilers and platforms
 
-- **Delphi 2009 or later**: HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
+- **Delphi 10 Seattle or later, Windows**: HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
+- **Delphi 10 Seattle or later, macOS, iOS, Android and Linux (FireMonkey and cross-platform)**: `DefaultTransport` returns `TNetHttpTransport` (unit `Trackberry.Runtime.Http.NetHttp`), built on `System.Net.HttpClient`, so TLS, certificates and proxy settings come from the platform. It also works on Windows if you create it yourself (`Options.Transport := TNetHttpTransport.Create`, with `Trackberry.Runtime.Http.NetHttp` in your `uses`; you then free it). Its connect and response timeouts need Delphi 10.2 Tokyo; on Seattle and Berlin the platform default applies.
 - **Free Pascal 3.2.2**: on Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
 
-Tested with Free Pascal 3.2.2 on Linux and Windows in CI. The sources are written for Delphi 2009 and later but are not compiled with Delphi in CI.
+Tested with Free Pascal 3.2.2 on Linux and Windows in CI, with every compiler warning and hint treated as a failure. Delphi is not in CI: before each release the library is compiled with Delphi 13 Community Edition on Windows (see Development, "Delphi compile check"), and the sources follow the dialect rules both compilers accept.
 
-The library uses no generics, anonymous methods or inline variables, and no Delphi-only or Free Pascal-only units, so the same sources build with both compilers. Put `OpenApi.Types` last in a `uses` clause that also names `Classes`: Free Pascal's own `Classes` declares a different `TStringArray`.
+The library uses generics (`TObjectList<T>`, `TArray<T>`) but no anonymous methods, inline variables or record methods, so the same sources build with Delphi 10 Seattle and Free Pascal 3.2.2. RTL units are named with their scope on Delphi and without it on Free Pascal (`{$IFDEF FPC} SysUtils {$ELSE} System.SysUtils {$ENDIF}` in a `uses` clause), and the runtime units are called `Trackberry.Runtime.*` so they cannot clash with another SDK's runtime in the same project.
 
 ## Quick start
 
 ```pascal
 uses
-  SysUtils, Trackberry.Models, Trackberry.Api, Trackberry.Client, OpenApi.Types;
+  SysUtils, Trackberry.Models, Trackberry.Api.Shipments, Trackberry.Client;
 
 var
   Client: TTrackberryClient;
@@ -76,14 +81,42 @@ begin
 end;
 ```
 
-The client has one property per section of the API reference: `Shipments`, `ShipmentActions`, `Documents`, `Companies`, `AlertsAndChecks`, `FreeTime`, `PackingLines`, `Webhooks` and so on, each a generated `TTrackberry<Section>Api`. Rules for the generated methods:
+The client has one property per section of the API reference: `Shipments`, `ShipmentActions`, `Documents`, `Companies`, `AlertsAndChecks`, `FreeTime`, `PackingLines`, `Webhooks` and so on, each a generated `TTrackberry<Section>Api`. The generated code is split the same way: one unit per section, `Trackberry.Api.<Section>` (`Trackberry.Api.Shipments` holds `TTrackberryShipmentsApi` and the `Params` classes of its operations), next to the one models unit `Trackberry.Models`. Put in your `uses` clause the units of the sections you call, plus `Trackberry.Models`. Rules for the generated methods:
 
 - Path parameters and required query parameters are positional. Optional ones are properties of a `T<Operation>Params` object you create, set and free yourself (pass nothing, or `nil`, for none). A property is sent only when you set it.
 - A request body is the model instance; you keep ownership of it.
 - The result is a model instance you free, a `TJsonNode` when the response has no named shape, nothing for a 204, and `TBytes` for a file download.
 - A null in a response is `<Property>IsNull`, and absence is `Has<Property>`.
+- A list of objects is a `TObjectList<TFoo>` that its parent owns (free the page, not the list); a list of scalars is a `TArray<string>`, `TArray<Int64>`, ...
 
-[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export.
+### Enums and dates
+
+A string enum is a Pascal enumerated type with an unknown member first, plus the raw text next to it, so a value the library does not know yet is neither lost nor an error:
+
+```pascal
+if Shipment.Status = ssArrived then
+  WriteLn('arrived');
+if Shipment.Status = ssUnknown then
+  WriteLn('a status this version does not know: ', Shipment.StatusText);
+Shipment.Status := ssInTransit;            // also sets StatusText to 'in_transit'
+WriteLn(ShipmentStatusToText(ssArrived));  // 'arrived'
+```
+
+Query parameters of an enum type take the enum (`Params.Archived := lsaAny`) and are left out while they are the unknown member.
+
+A `date-time` property is a `TDateTime` in UTC and a `date` a `TDate`; each comes with `<Property>Text` (the text as the API sent it) and `<Property>IsValid`:
+
+```pascal
+if Shipment.EtaIsValid then
+  WriteLn('ETA ', DateTimeToStr(Shipment.Eta), ' UTC')
+else
+  WriteLn('ETA not readable: ', Shipment.EtaText);
+Shipment.Eta := EncodeDate(2026, 12, 24) + EncodeTime(8, 0, 0, 0);  // ToJson writes 2026-12-24T08:00:00Z
+```
+
+A text that is not an ISO 8601 date keeps its text, reads as 0 with `IsValid` False, and is written back unchanged. `FormatIso8601` and `TryParseIso8601` (unit `Trackberry.Runtime.Types`) convert for your own code.
+
+[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export. [`examples/VclDemo`](examples/VclDemo) is a small VCL window (Delphi only, not built in CI) that loads the shipments on a worker thread and shows reference, status and ETA; open `VclDemo.dproj` in Delphi.
 
 `upload_document` and `replace_document` take `multipart/form-data`, which the generator does not support yet, so they have no method here. Every other operation does.
 
@@ -109,7 +142,7 @@ begin
   ...
 ```
 
-`Options.Transport` replaces the HTTP layer (a proxy, custom TLS settings, tests): any `THttpTransport` from `OpenApi.Http`. The client does not free a transport you give it; without one it makes the default (WinHTTP, or `fphttpclient`) and frees it with the client.
+`Options.Transport` replaces the HTTP layer (a proxy, custom TLS settings, tests): any `THttpTransport` from `Trackberry.Runtime.Http`. The client does not free a transport you give it; without one it makes the default (WinHTTP, `fphttpclient`, or `System.Net.HttpClient` on Delphi outside Windows) and frees it with the client.
 
 The token is trimmed (a token read from a file often ends in a newline) and must not contain spaces or control characters. The client keeps it in one private field and sends it only as `Authorization: Bearer`; it never appears in `Client.Options`, in exception messages, or in the `User-Agent`.
 
@@ -133,7 +166,7 @@ An answer outside 2xx raises an `ETrackberryError`, after any retries. It carrie
 | `ETrackberryRateLimitError` | 429 once the retries are spent; wait `RetryAfterMs` |
 | `ETrackberryError` | anything else, a 5xx included |
 
-They are all descendants of `EApiError` from `OpenApi.Client`. When the body is not the API's error body (a proxy's error page), the status picks the class.
+They are all descendants of `EApiError` from `Trackberry.Runtime.Client`. When the body is not the API's error body (a proxy's error page), the status picks the class.
 
 ```pascal
 try
@@ -152,7 +185,7 @@ end;
 
 Free Pascal stores `Exception.Message` as an `AnsiString`, which loses characters outside the system code page. `E.ErrorMessage` holds the same text as a `UnicodeString` on both compilers: show that one to people.
 
-A network failure after the retries surfaces as `EHttpTransportError` (from `OpenApi.Http`; `IsTimeout` tells a timeout apart), a try that took longer than `TimeoutMs` included.
+A network failure after the retries surfaces as `EHttpTransportError` (from `Trackberry.Runtime.Http`; `IsTimeout` tells a timeout apart), a try that took longer than `TimeoutMs` included.
 
 ## Retries and idempotency
 
@@ -175,7 +208,7 @@ Two operations handle the key their own way (shared by the organization's tokens
 
 ## Paging
 
-Delphi 2009 and Free Pascal 3.2.2 have no anonymous methods, so paging is a plain loop with a `TTrackberryPager` that does the bookkeeping: it remembers the last item's id (a tariff's `key`) as the cursor, says whether another page follows, and stops a list that cannot make progress (`has_more` with no item, or a page ending on the same item twice) with an `ETrackberryPagingError` rather than looping forever.
+Free Pascal 3.2.2 has no anonymous methods, so paging is a plain loop with a `TTrackberryPager` that does the bookkeeping: it remembers the last item's id (a tariff's `key`) as the cursor, says whether another page follows, and stops a list that cannot make progress (`has_more` with no item, or a page ending on the same item twice) with an `ETrackberryPagingError` rather than looping forever.
 
 ```pascal
 Pager := TTrackberryPager.Create;
@@ -256,18 +289,20 @@ if Client.IsSandbox then
 openapi/openapi.json     the spec snapshot the client is generated from
 openapi-pascal.version   the openapi-pascal commit the generator and the runtime come from
 bin/regenerate           the only way src/generated and src/runtime change
-src/runtime/             OpenApi.* units: JSON, HTTP, retries, hashing (vendored, never edited by hand)
-src/generated/           Trackberry.Models and Trackberry.Api (generated, never edited by hand)
+src/runtime/             Trackberry.Runtime.* units: JSON, HTTP, retries, hashing (vendored, never edited by hand)
+src/generated/           Trackberry.Models and Trackberry.Api.<Section> (generated, never edited by hand)
 src/                     Trackberry.Client and Trackberry.Webhooks (hand-written)
 tests/                   unit tests with a fake transport, and the Prism smoke tests
-examples/                small programs that compile in CI
+examples/                ErpPolling (compiled in CI) and VclDemo (Delphi only)
+packages/                the Lazarus (.lpk) and Delphi (.dpk) packages
+tools/DelphiCheck/       a program that compiles every Delphi-compilable unit, for the release check
 prism/                   the pinned Prism mock server
 ```
 
-Dialect rules for hand-written code (from openapi-pascal's `CONTRACT.md`): `{$MODE DELPHIUNICODE}` on Free Pascal, no generics, anonymous methods, inline variables or record methods, short RTL unit names (`SysUtils`, not `System.SysUtils`), and ASCII-only source files (write other characters as `#$00E9`).
+Dialect rules for hand-written library code (from openapi-pascal's `CONTRACT.md`): `{$MODE DELPHIUNICODE}` on Free Pascal; generics are fine; no anonymous methods, inline variables or record methods; RTL units in a conditional `uses` clause (`{$IFDEF FPC} SysUtils {$ELSE} System.SysUtils {$ENDIF}`); text for exceptions through `ErrorText` and `ErrorMessage` and numbers through `Int64ToText` (unit `Trackberry.Runtime.Types`), since Free Pascal's `Exception.Create`, `IntToStr` and `FormatDateTime` use `AnsiString`; and ASCII-only source files (write other characters as `#$00E9`). The Delphi-only examples (`examples/VclDemo`) may use anonymous methods.
 
 ```sh
-scripts/test.sh            # needs Free Pascal 3.2.2; compiles with heaptrc and fails on a leak
+scripts/test.sh            # needs Free Pascal 3.2.2; compiles with heaptrc and fails on a leak, a warning or a hint
 
 # The smoke tests, against a mock of the spec that answers with its examples (Node 22 or later):
 npm ci --prefix prism --ignore-scripts
@@ -275,24 +310,28 @@ node prism/node_modules/@stoplight/prism-cli/dist/index.js mock --host 127.0.0.1
 TRACKBERRY_BASE_URL=http://127.0.0.1:4010 scripts/test.sh
 ```
 
+### Delphi compile check
+
+CI cannot compile Delphi code. Before each release, open `tools/DelphiCheck/DelphiCheck.dproj` in Delphi 13 Community Edition (or any Delphi from 10 Seattle) on Windows and build it for Win32 and Win64 (Project, Build, once per platform; or `msbuild DelphiCheck.dproj /t:Build /p:Config=Release /p:Platform=Win64` from a RAD Studio command prompt). The program does nothing when run: it lists every unit of `src`, `src/runtime` (except the Free Pascal only `Trackberry.Runtime.Http.FpHttp`) and `src/generated` in its `uses` clause, so one build compiles all of them. Expect no errors and no warnings. Then build `packages/delphi/TrackberryClient.dproj` and `examples/VclDemo/VclDemo.dproj` the same way.
+
 ### Regenerating
 
 ```sh
 bin/regenerate
 ```
 
-clones [openapi-pascal](https://github.com/Trackberry/openapi-pascal) at the commit in `openapi-pascal.version` (or uses `OPENAPI_PASCAL_DIR=/path/to/checkout`, which must be at that commit), copies its `runtime/` into `src/runtime`, and regenerates `src/generated` from `openapi/openapi.json`. It needs git and Ruby (CI uses 4.0). CI runs it and fails on any difference, so never edit those two folders by hand. A spec change arrives as a pull request that updates `openapi/`, runs `bin/regenerate`, and commits the result; moving to a newer generator is a change of `openapi-pascal.version` the same way.
+clones [openapi-pascal](https://github.com/Trackberry/openapi-pascal) at the commit in `openapi-pascal.version` (or uses `OPENAPI_PASCAL_DIR=/path/to/checkout`, which must be at that commit), writes its runtime into `src/runtime` under the `Trackberry.Runtime` namespace (`openapi-pascal runtime --namespace Trackberry.Runtime`), and regenerates `src/generated` from `openapi/openapi.json` (`--unit-prefix Trackberry --runtime-namespace Trackberry.Runtime`). It needs git and Ruby (CI uses 4.0). CI runs it and fails on any difference, so never edit those two folders by hand. A spec change arrives as a pull request that updates `openapi/`, runs `bin/regenerate`, and commits the result; moving to a newer generator is a change of `openapi-pascal.version` the same way.
 
 ## Releasing
 
 Versions follow [semantic versioning](https://semver.org/); tags are `vX.Y.Z`. To release:
 
 1. Bump the version in `TrackberrySdkVersion` (`src/Trackberry.Client.pas`), `boss.json`, `packages/lazarus/trackberry.lpk` (Major, Minor, Release) and, if it has a `version` field, `Delphinus.Info.json`. Add a `## X.Y.Z` section at the top of `CHANGELOG.md`.
-2. Run `scripts/check-version.sh`: it fails when any of them disagree. CI runs it on every push.
+2. Run `scripts/check-version.sh`: it fails when any of them disagree. CI runs it on every push. Run the Delphi compile check above.
 3. Merge to `main`.
 4. Tag the merge commit and push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-The tag runs the release workflow: the full CI (Linux and Windows, Prism smoke tests, the regenerate check), then `scripts/check-version.sh vX.Y.Z`, then a GitHub release with `trackberry-delphi-X.Y.Z.zip` (`src`, `examples`, `packages`, `boss.json`, the Delphinus files, README, LICENSE and CHANGELOG) and that version's CHANGELOG section as the notes. Boss and Delphinus read the tag from GitHub, so there is no registry step.
+The tag runs the release workflow: the full CI (Linux and Windows, Prism smoke tests, the regenerate check), then `scripts/check-version.sh vX.Y.Z`, then a GitHub release with `trackberry-delphi-X.Y.Z.zip` (`src`, `examples`, `packages`, `tools`, `boss.json`, the Delphinus files, README, LICENSE and CHANGELOG) and that version's CHANGELOG section as the notes. Boss and Delphinus read the tag from GitHub, so there is no registry step.
 
 ## Licence
 
