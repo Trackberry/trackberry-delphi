@@ -1,2 +1,10 @@
 * text=auto eol=lf
 *.json text eol=lf
+*.sh text eol=lf
+*.yml text eol=lf
+*.rb text eol=lf
+bin/* text eol=lf
+# Older Delphi IDEs want CRLF Pascal sources; the repository stores LF.
+*.pas text eol=crlf
+*.dpr text eol=crlf
+*.inc text eol=crlf
