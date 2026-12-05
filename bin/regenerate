@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Recurring: regenerates src/generated from openapi/openapi.json and re-vendors src/runtime,
+# both with the openapi-pascal commit named in openapi-pascal.version. The only way those two
+# folders change: never edit them by hand. CI runs this and fails on any diff.
+#
+#   bin/regenerate
+#
+# Needs git and Ruby 3.2+ (4.0 in CI). It clones https://github.com/Trackberry/openapi-pascal
+# into a temporary directory and checks out the pinned commit. To use a local checkout instead,
+# set OPENAPI_PASCAL_DIR=/path/to/openapi-pascal: it must be at the pinned commit, so the output
+# is the same as CI's.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+spec="$root/openapi/openapi.json"
+sha="$(tr -d '[:space:]' < "$root/openapi-pascal.version")"
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "openapi-pascal.version must hold a full commit SHA" >&2; exit 1; }
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+if [ -n "${OPENAPI_PASCAL_DIR:-}" ]; then
+  source_dir="$OPENAPI_PASCAL_DIR"
+  [ -d "$source_dir/generator" ] && [ -d "$source_dir/runtime" ] || { echo "$source_dir is not an openapi-pascal checkout" >&2; exit 1; }
+  head="$(git -C "$source_dir" rev-parse HEAD 2> /dev/null || true)"
+  [ "$head" = "$sha" ] || { echo "$source_dir is at ${head:-an unknown commit}, openapi-pascal.version pins $sha" >&2; exit 1; }
+else
+  source_dir="$work/openapi-pascal"
+  git clone --quiet https://github.com/Trackberry/openapi-pascal.git "$source_dir"
+  git -C "$source_dir" checkout --quiet "$sha"
+fi
+
+# The runtime units, exactly as in the pinned commit.
+mkdir -p "$root/src/runtime"
+rm -f "$root"/src/runtime/*.pas
+cp "$source_dir"/runtime/*.pas "$root/src/runtime/"
+
+# The generated units. The generator reports operations it skips (multipart uploads) on stderr.
+rm -rf "$root/src/generated"
+mkdir -p "$root/src/generated"
+ruby "$source_dir/generator/exe/openapi-pascal" --input "$spec" --output "$root/src/generated" --unit-prefix Trackberry
+
+echo "Generated src/generated and vendored src/runtime from openapi/openapi.json with openapi-pascal $sha."
