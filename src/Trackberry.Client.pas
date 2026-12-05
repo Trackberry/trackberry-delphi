@@ -1,10 +1,10 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 unit Trackberry.Client;
 
-{ The entry point to the Trackberry API for Delphi (2009+) and Free Pascal (3.2+).
+{ The entry point to the Trackberry API for Delphi 10 Seattle and later and Free Pascal 3.2.2.
 
   TTrackberryClient has one property per section of the API reference (Shipments,
-  ShipmentActions, Documents, ...), each the generated TTrackberry<Section>Api class, with the
+  ShipmentActions, Documents, ...), each the generated TTrackberry<Section>Api class (unit Trackberry.Api.<Section>), with the
   token, the pinned API version, retries, automatic idempotency keys and typed errors applied
   to every call. A call returns the generated model (you free it) and raises an
   ETrackberryError (or a subclass) for any answer outside 2xx, once the retries are spent.
@@ -14,8 +14,17 @@ unit Trackberry.Client;
 interface
 
 uses
-  SysUtils, OpenApi.Json, OpenApi.Hash, OpenApi.Http, OpenApi.Client,
-  Trackberry.Models, Trackberry.Api, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF},
+  Trackberry.Runtime.Json, Trackberry.Runtime.Hash, Trackberry.Runtime.Http,
+  Trackberry.Runtime.Client, Trackberry.Runtime.Types, Trackberry.Models,
+  Trackberry.Api.AlertsAndChecks, Trackberry.Api.Automations, Trackberry.Api.BiFeeds,
+  Trackberry.Api.Companies, Trackberry.Api.CustomerLinks, Trackberry.Api.Documents,
+  Trackberry.Api.Emails, Trackberry.Api.EmailsAndClaimPacks, Trackberry.Api.ErpSandbox,
+  Trackberry.Api.FreeTime, Trackberry.Api.Labels, Trackberry.Api.Organization,
+  Trackberry.Api.PackingLines, Trackberry.Api.PreAllocations,
+  Trackberry.Api.ProductsAndOrders, Trackberry.Api.SavedViews,
+  Trackberry.Api.ShipmentActions, Trackberry.Api.ShipmentNotes, Trackberry.Api.Shipments,
+  Trackberry.Api.Specification, Trackberry.Api.Warehouse, Trackberry.Api.Webhooks;
 
 const
   { This SDK's version, sent in the User-Agent. }
@@ -105,7 +114,7 @@ type
     TimeoutMs: Integer;
     { The transport requests go through, for a proxy, custom TLS settings or tests. The client
       does not free it. Default (nil): DefaultTransport (WinHTTP on Windows, fphttpclient on
-      Free Pascal elsewhere), which the client owns and frees. }
+      Free Pascal elsewhere, System.Net.HttpClient on Delphi elsewhere), which the client owns and frees. }
     Transport: THttpTransport;
     constructor Create;
   end;
@@ -447,7 +456,7 @@ constructor ETrackberryError.CreateTrackberry(AStatusCode: Integer; const AMessa
   AHeaders: THttpHeaders);
 begin
   inherited CreateApi(AStatusCode, AResponseBody, AHeaders, ARetryAfterMs);
-  Message := AMessage;
+  Message := Trackberry.Runtime.Types.ErrorText(AMessage);
   ErrorMessage := AMessage;
   ErrorType := AErrorType;
   Code := ACode;
@@ -673,6 +682,8 @@ begin
   end;
 end;
 
+{ The request is not needed: the answer alone decides the error. }
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function TTrackberryClient.CreateError(Request: THttpRequest; Response: THttpResponse): EApiError;
 var
   ErrType, Code, Msg, Param, Kind, RequestId, Body: string;
@@ -683,7 +694,7 @@ begin
   Body := Response.BodyText;
   ParseErrorBody(Body, ErrType, Code, Msg, Param);
   if Msg = '' then
-    Msg := 'The API answered ' + IntToStr(Status);
+    Msg := 'The API answered ' + Int64ToText(Status);
   RequestId := Response.Headers.Value('X-Request-Id');
   RetryAfter := ParseRetryAfterMs(Response.Headers.Value('Retry-After'), UtcNow);
   Kind := ErrType;
@@ -715,6 +726,7 @@ begin
     Result := ETrackberryError.CreateTrackberry(Status, Msg, ErrType, Code, Param, RequestId,
       RetryAfter, Body, Response.Headers);
 end;
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 function TTrackberryClient.IsSandbox: Boolean;
 var
@@ -757,8 +769,8 @@ begin
     raise ETrackberryPagingError.Create('A list said has_more with no item to continue after.');
   // a cursor that does not move would fetch the same page forever
   if LastKey = FCursor then
-    raise ETrackberryPagingError.Create('A list ended a page on ' + LastKey +
-      ' again; stopping rather than looping.');
+    raise ETrackberryPagingError.Create(Trackberry.Runtime.Types.ErrorText(
+      'A list ended a page on ' + LastKey + ' again; stopping rather than looping.'));
   FCursor := LastKey;
 end;
 

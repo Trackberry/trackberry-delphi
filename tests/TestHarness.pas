@@ -7,7 +7,7 @@ unit TestHarness;
 interface
 
 uses
-  SysUtils;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Runtime.Types;
 
 procedure BeginTest(const Name: string);
 procedure Check(Condition: Boolean; const Msg: string);
@@ -65,14 +65,14 @@ procedure CheckEqualInt(Expected, Actual: Int64; const Msg: string);
 begin
   Inc(GAssertions);
   if Expected <> Actual then
-    Fail(Msg, ' (expected ' + IntToStr(Expected) + ', got ' + IntToStr(Actual) + ')');
+    Fail(Msg, ' (expected ' + Int64ToText(Expected) + ', got ' + Int64ToText(Actual) + ')');
 end;
 
 procedure CheckEqualFloat(Expected, Actual: Double; const Msg: string);
 begin
   Inc(GAssertions);
   if Abs(Expected - Actual) > 1e-9 * (1 + Abs(Expected)) then
-    Fail(Msg, ' (expected ' + FloatToStr(Expected) + ', got ' + FloatToStr(Actual) + ')');
+    Fail(Msg, ' (expected ' + DoubleToText(Expected) + ', got ' + DoubleToText(Actual) + ')');
 end;
 
 procedure CheckRaises(ExpectedClass: ExceptClass; Proc: TTestProc; const Msg: string);
@@ -89,7 +89,7 @@ begin
       Raised := E is ExpectedClass;
       if not Raised then
       begin
-        Fail(Msg, ' (raised ' + E.ClassName + ': ' + E.Message + ')');
+        Fail(Msg, ' (raised ' + string(E.ClassName) + ': ' + ErrorMessage(E) + ')');
         Exit;
       end;
     end;
@@ -105,7 +105,7 @@ begin
     Proc;
   except
     on E: Exception do
-      Fail('unexpected exception ', E.ClassName + ': ' + E.Message);
+      Fail('unexpected exception ', string(E.ClassName) + ': ' + ErrorMessage(E));
   end;
 end;
 

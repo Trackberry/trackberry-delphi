@@ -13,8 +13,9 @@ procedure RunSmokeTests;
 implementation
 
 uses
-  SysUtils, OpenApi.Http, Trackberry.Models, Trackberry.Api, Trackberry.Client, TestHarness,
-  OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Runtime.Http, Trackberry.Models,
+  Trackberry.Api.Documents, Trackberry.Api.Organization, Trackberry.Api.ShipmentActions,
+  Trackberry.Api.Shipments, Trackberry.Client, TestHarness;
 
 type
   { Asks Prism for the documented 404 on shp_404, then hands over to the real transport. }
@@ -76,7 +77,7 @@ var
   Client: TTrackberryClient;
   Params: TListShipmentsParams;
   Page, Next: TListShipmentsResponse;
-  Statuses: OpenApi.Types.TStringArray;
+  Statuses: TArray<string>;
   FirstId: string;
 begin
   if BaseUrl = '' then
@@ -88,6 +89,7 @@ begin
   Client := NewClient(Transport);
   Params := TListShipmentsParams.Create;
   try
+    Statuses := nil;
     SetLength(Statuses, 2);
     Statuses[0] := 'ready';
     Statuses[1] := 'changed_since_export';

@@ -10,8 +10,8 @@ procedure RunPagingTests;
 implementation
 
 uses
-  SysUtils, OpenApi.Json, Trackberry.Models, Trackberry.Api, Trackberry.Client, TestHarness,
-  TestSupport, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Runtime.Json, Trackberry.Models,
+  Trackberry.Api.FreeTime, Trackberry.Api.Shipments, Trackberry.Client, TestHarness, TestSupport;
 
 const
   TwoItems = '{"object":"list","data":[{"id":"x_1"},{"id":"x_2"}],"has_more":true}';
@@ -565,7 +565,7 @@ var
   Pager: TTrackberryPager;
   Params: TListShipmentsParams;
   Page: TListShipmentsResponse;
-  Statuses: OpenApi.Types.TStringArray;
+  Statuses: TArray<string>;
   Ids: string;
   More: Boolean;
   I: Integer;
@@ -579,6 +579,7 @@ begin
     Pager := TTrackberryPager.Create;
     Params := TListShipmentsParams.Create;
     try
+      Statuses := nil;
       SetLength(Statuses, 1);
       Statuses[0] := 'ready';
       Params.ErpStatus := Statuses;

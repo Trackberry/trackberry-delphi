@@ -10,8 +10,10 @@ procedure RunWebhookTests;
 implementation
 
 uses
-  SysUtils, DateUtils, OpenApi.Json, OpenApi.Hash, OpenApi.Http, Trackberry.Webhooks,
-  TestHarness, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF},
+  {$IFDEF FPC}DateUtils{$ELSE}System.DateUtils{$ENDIF}, Trackberry.Runtime.Json,
+  Trackberry.Runtime.Hash, Trackberry.Runtime.Http, Trackberry.Webhooks, TestHarness,
+  Trackberry.Runtime.Types;
 
 const
   Secret = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw';
@@ -33,7 +35,7 @@ begin
     Event.Free;
   except
     on E: Exception do
-      Result := E.ClassName;
+      Result := string(E.ClassName);
   end;
 end;
 
@@ -76,7 +78,7 @@ end;
 
 procedure TestSecretWithoutPrefix;
 begin
-  Check(Verifies(Timestamp, Payload, MsgId, TimestampText, Signature, Copy(Secret, 7, MaxInt)), 'secret without whsec_');
+  Check(Verifies(Timestamp, Payload, MsgId, TimestampText, Signature, Copy(UnicodeString(Secret), 7, MaxInt)), 'secret without whsec_');
 end;
 
 procedure TestTolerance;
@@ -153,7 +155,7 @@ begin
   Headers := THttpHeaders.Create;
   try
     Headers.Add('Webhook-Id', MsgId);
-    Headers.Add('WEBHOOK-TIMESTAMP', IntToStr(Now_));
+    Headers.Add('WEBHOOK-TIMESTAMP', Int64ToText(Now_));
     Headers.Add('webhook-signature', TTrackberryWebhook.Sign(Secret, MsgId, Now_, Body));
     Event := TTrackberryWebhook.Verify(Body, Headers, Secret);
     try
@@ -162,11 +164,11 @@ begin
       Event.Free;
     end;
     // the same with the raw bytes
-    Event := TTrackberryWebhook.Verify(StringToUtf8Bytes(Body), MsgId, IntToStr(Now_),
+    Event := TTrackberryWebhook.Verify(StringToUtf8Bytes(Body), MsgId, Int64ToText(Now_),
       TTrackberryWebhook.Sign(Secret, MsgId, Now_, Body), Secret);
     Event.Free;
     // and with a string
-    Event := TTrackberryWebhook.Verify(Body, MsgId, IntToStr(Now_),
+    Event := TTrackberryWebhook.Verify(Body, MsgId, Int64ToText(Now_),
       TTrackberryWebhook.Sign(Secret, MsgId, Now_, Body), Secret);
     Event.Free;
   finally

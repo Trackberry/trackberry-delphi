@@ -14,7 +14,9 @@ unit Trackberry.Webhooks;
 interface
 
 uses
-  SysUtils, OpenApi.Json, OpenApi.Hash, OpenApi.Http, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF},
+  Trackberry.Runtime.Json, Trackberry.Runtime.Hash, Trackberry.Runtime.Http,
+  Trackberry.Runtime.Types;
 
 const
   { How far webhook-timestamp may be from now, either way, by default (5 minutes). }
@@ -188,6 +190,7 @@ var
   Prefix: TBytes;
 begin
   Prefix := StringToUtf8Bytes(Id + '.' + Timestamp + '.');
+  Result := nil;
   SetLength(Result, Length(Prefix) + Length(Payload));
   if Length(Prefix) > 0 then
     Move(Prefix[0], Result[0], Length(Prefix));
@@ -207,7 +210,7 @@ begin
   for I := 1 to Length(S) do
     if (S[I] < '0') or (S[I] > '9') then
       Exit;
-  Seconds := StrToInt64(S);
+  Seconds := TextToInt64(S);
   Result := True;
 end;
 
@@ -280,7 +283,8 @@ begin
     Json := TJsonNode.Parse(Text);
   except
     on E: EJsonError do
-      raise ETrackberryWebhookError.Create('The signed body is not JSON: ' + E.Message);
+      raise ETrackberryWebhookError.Create(ErrorText('The signed body is not JSON: ' +
+        ErrorMessage(E)));
   end;
   Result := TTrackberryWebhookEvent.Create(Json);
 end;
@@ -319,7 +323,7 @@ class function TTrackberryWebhook.Sign(const Secret, WebhookId: string; Timestam
   const Payload: string): string;
 begin
   Result := SignatureVersion + ',' + Base64Encode(HmacSha256(SecretKey(Secret),
-    SignedContent(WebhookId, IntToStr(Timestamp), StringToUtf8Bytes(Payload))));
+    SignedContent(WebhookId, Int64ToText(Timestamp), StringToUtf8Bytes(Payload))));
 end;
 
 end.

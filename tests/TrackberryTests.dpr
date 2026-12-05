@@ -4,7 +4,7 @@ program TrackberryTests;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils,
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF},
   TestHarness,
   TestTrackberryClient,
   TestPaging,

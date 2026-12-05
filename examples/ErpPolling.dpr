@@ -13,7 +13,9 @@ program ErpPolling;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Trackberry.Models, Trackberry.Api, Trackberry.Client, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Models,
+  Trackberry.Api.ShipmentActions, Trackberry.Api.Shipments, Trackberry.Client,
+  Trackberry.Runtime.Types;
 
 procedure ShowRows(Consignment: TErpConsignment);
 var
@@ -83,7 +85,7 @@ var
   Pager: TTrackberryPager;
   Params: TListShipmentsParams;
   Page: TListShipmentsResponse;
-  Statuses: OpenApi.Types.TStringArray;
+  Statuses: TArray<string>;
   I: Integer;
   More: Boolean;
 begin
@@ -96,11 +98,12 @@ begin
     else
       WriteLn('Live organization');
 
+    Statuses := nil;
     SetLength(Statuses, 2);
     Statuses[0] := 'ready';
     Statuses[1] := 'changed_since_export';
     Params.ErpStatus := Statuses;
-    Params.UpdatedAfter := FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss"Z"', UtcNow - 7);
+    Params.UpdatedAfter := FormatIso8601(UtcNow - 7);
     Params.Limit := 100;
 
     repeat
