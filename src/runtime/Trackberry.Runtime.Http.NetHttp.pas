@@ -11,8 +11,11 @@ unit Trackberry.Runtime.Http.NetHttp;
 
   Delphi only. Written against the System.Net.HttpClient of Delphi 10 Seattle; the
   connect and response timeouts need THTTPClient.ConnectionTimeout and
-  ResponseTimeout, which this unit uses from Delphi 10.2 Tokyo on (CompilerVersion
-  32): on older versions TimeoutMs is ignored and the platform default applies. }
+  ResponseTimeout, which this unit uses from Delphi 10.1 Berlin on (CompilerVersion
+  31): on Seattle TimeoutMs is ignored and the platform default applies.
+  IsTimeout of EHttpTransportError is best effort here: THTTPClient has no
+  timeout exception class, so it is set when the message says "timed out" or
+  "timeout", or carries the Windows error code 12002 (ERROR_WINHTTP_TIMEOUT). }
 
 {$IFDEF FPC}
   {$MESSAGE ERROR 'Trackberry.Runtime.Http.NetHttp is for Delphi only'}
@@ -21,7 +24,6 @@ unit Trackberry.Runtime.Http.NetHttp;
 interface
 
 uses
-  System.SysUtils, System.Classes,
   Trackberry.Runtime.Http;
 
 type
@@ -38,19 +40,21 @@ type
 implementation
 
 uses
-  System.Net.URLClient, System.Net.HttpClient,
+  System.SysUtils, System.Classes, System.Net.URLClient, System.Net.HttpClient,
   Trackberry.Runtime.Types;
 
-{ Splits 'host:port' (after an optional http:// or https://) into host and port. }
+{$IF CompilerVersion < 31}
+{ Fallback for Delphi versions without TProxySettings.Create(URL) (before Berlin).
+  Splits 'host:port' (after an optional http:// or https://) into host and port. }
 procedure SplitProxy(const Url: string; out Host: string; out Port: Integer);
 var
   Rest: string;
   P: Integer;
 begin
   Rest := Url;
-  if Copy(Rest, 1, 7) = 'http://' then
+  if AsciiLowerCase(Copy(Rest, 1, 7)) = 'http://' then
     Rest := Copy(Rest, 8, MaxInt)
-  else if Copy(Rest, 1, 8) = 'https://' then
+  else if AsciiLowerCase(Copy(Rest, 1, 8)) = 'https://' then
     Rest := Copy(Rest, 9, MaxInt);
   P := Pos('/', Rest);
   if P > 0 then
@@ -64,6 +68,7 @@ begin
   end;
   Host := Rest;
 end;
+{$IFEND}
 
 { One header per distinct name; repeated names are joined with ", " (as the WinHTTP
   transport does). }
@@ -104,7 +109,7 @@ var
 begin
   Lower := LowerCase(Msg);
   Result := (Pos('timed out', Lower) > 0) or (Pos('timeout', Lower) > 0) or
-    (Pos('time out', Lower) > 0);
+    (Pos('time out', Lower) > 0) or (Pos('12002', Lower) > 0);
 end;
 
 procedure TNetHttpTransport.Execute(Request: THttpRequest; Response: THttpResponse);
@@ -116,8 +121,10 @@ var
   Sink: TBytesStream;
   Headers: TNetHeaders;
   Pair: TNameValuePair;
+{$IF CompilerVersion < 31}
   ProxyHost: string;
   ProxyPort: Integer;
+{$IFEND}
 begin
   Source := nil;
   Sink := TBytesStream.Create;
@@ -125,7 +132,8 @@ begin
     Client := THTTPClient.Create;
     try
       Client.HandleRedirects := False;
-{$IF CompilerVersion >= 32}
+      Client.AllowCookies := False;
+{$IF CompilerVersion >= 31}
       if Request.TimeoutMs > 0 then
       begin
         Client.ConnectionTimeout := Request.TimeoutMs;
@@ -134,8 +142,15 @@ begin
 {$IFEND}
       if FProxyUrl <> '' then
       begin
+{$IF CompilerVersion >= 31}
+        if Pos('://', FProxyUrl) > 0 then
+          Client.ProxySettings := TProxySettings.Create(FProxyUrl)
+        else
+          Client.ProxySettings := TProxySettings.Create('http://' + FProxyUrl);
+{$ELSE}
         SplitProxy(FProxyUrl, ProxyHost, ProxyPort);
         Client.ProxySettings := TProxySettings.Create(ProxyHost, ProxyPort);
+{$IFEND}
       end;
       try
         Req := Client.GetRequest(UpperCase(Request.Method), Request.Url);
@@ -147,8 +162,9 @@ begin
         Headers := RequestHeaders(Request.Headers);
         Resp := Client.Execute(Req, Sink, Headers);
       except
-        on E: ENetURLException do
-          raise EHttpTransportError.CreateTransport(ErrorMessage(E), LooksLikeTimeout(E.Message));
+        on E: ENetException do
+          raise EHttpTransportError.CreateTransport(E.ClassName + ': ' + ErrorMessage(E),
+            LooksLikeTimeout(E.Message));
       end;
       Response.StatusCode := Resp.StatusCode;
       Response.Headers.Clear;
@@ -157,6 +173,9 @@ begin
           Response.Headers.Add(Pair.Name, Pair.Value);
       Response.Body := Copy(Sink.Bytes, 0, Sink.Size);
     finally
+      // the interfaces go before the client and the stream they refer to
+      Resp := nil;
+      Req := nil;
       Client.Free;
     end;
   finally

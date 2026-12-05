@@ -3,7 +3,7 @@
 //
 // Operations the generator did not map (no method is generated for them):
 //   POST /documents (upload_document): request body multipart/form-data is not supported (no JSON alternative)
-//   POST /documents/{id}/replacement (replace_document): request body multipart/form-data is not supported (no JSON alternative)
+//   POST /documents/(id)/replacement (replace_document): request body multipart/form-data is not supported (no JSON alternative)
 //
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 unit Trackberry.Api.Documents;
