@@ -27,8 +27,10 @@ found="$(json_version boss.json)"
 found="$(json_version Delphinus.Info.json)"
 if [ -n "$found" ] && [ "$found" != "$version" ]; then fail "Delphinus.Info.json has '$found'"; fi
 
-line="$(grep -m 1 '<Version Major=' packages/lazarus/trackberry.lpk || true)"
-found="$(echo "$line" | sed -n 's/.*Major="\([0-9]*\)".*Minor="\([0-9]*\)".*Release="\([0-9]*\)".*/\1.\2.\3/p')"
+# Lazarus omits zero-valued attributes when it saves (0.1.0 becomes <Version Minor="1"/>).
+line="$(grep -m 1 '<Version \(Major\|Minor\|Release\)=' packages/lazarus/trackberry.lpk || true)"
+lpk_part() { local v; v="$(echo "$line" | sed -n "s/.*[[:space:]]$1=\"\([0-9]*\)\".*/\1/p")"; echo "${v:-0}"; }
+found="$(lpk_part Major).$(lpk_part Minor).$(lpk_part Release)"
 [ "$found" = "$version" ] || fail "packages/lazarus/trackberry.lpk has '${found:-nothing}' (Major, Minor, Release)"
 
 found="$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p' CHANGELOG.md | head -n 1)"
