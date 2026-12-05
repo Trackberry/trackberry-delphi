@@ -1,6 +1,6 @@
 # Trackberry for Delphi and Free Pascal
 
-The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi (2009 or later) and Free Pascal (3.2 or later): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
+The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi (written for 2009 and later) and Free Pascal 3.2.2: shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
 
 The models and one API class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
 
@@ -15,7 +15,9 @@ src/generated
 ```
 
 - **Delphi 2009 or later**: add them under Project, Options, Delphi Compiler, Search path (or the library path). HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
-- **Free Pascal 3.2 or later**: compile with `-MDELPHIUNICODE` (UnicodeString, Delphi-style units) and `-Fusrc -Fusrc/runtime -Fusrc/generated`. On Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
+- **Free Pascal 3.2.2**: compile with `-MDELPHIUNICODE` (UnicodeString, Delphi-style units) and `-Fusrc -Fusrc/runtime -Fusrc/generated`. On Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
+
+Tested with Free Pascal 3.2.2 on Linux and Windows in CI. The sources are written for Delphi 2009 and later but are not compiled with Delphi in CI.
 
 The library uses no generics, anonymous methods or inline variables, and no Delphi-only or Free Pascal-only units, so the same sources build with both compilers. Put `OpenApi.Types` last in a `uses` clause that also names `Classes`: Free Pascal's own `Classes` declares a different `TStringArray`.
 
@@ -140,11 +142,11 @@ finally
 end;
 ```
 
-Three operations handle the key their own way (shared by the organization's tokens, no `Idempotent-Replayed` header) and get no automatic key: `TrackShipment` (the key is a required argument), `UploadDocument` and `SimulateShipmentEvent`. Two more keep the key on the delivery they make, for 30 days: `SendWebhookTestEvent` and `RedeliverWebhookDelivery`. They do get an automatic key, which only makes their own retries safe. `SimulateShipmentEvent` without a key is sent once. A key reused with a different request raises an `ETrackberryIdempotencyError` with code `idempotency_key_reused`; an answer too large to keep raises one with code `idempotency_response_too_large` and the object's URL in `E.Location`.
+Two operations handle the key their own way (shared by the organization's tokens, no `Idempotent-Replayed` header) and get no automatic key (`upload_document` does too, but has no method here yet): `TrackShipment` (the key is a required argument; an empty one raises `EArgumentException`) and `SimulateShipmentEvent`. Two more keep the key on the delivery they make, for 30 days: `SendWebhookTestEvent` and `RedeliverWebhookDelivery`. They do get an automatic key, which only makes their own retries safe. `SimulateShipmentEvent` without a key is sent once. A key reused with a different request raises an `ETrackberryIdempotencyError` with code `idempotency_key_reused`; an answer too large to keep raises one with code `idempotency_response_too_large` and the object's URL in `E.Location`.
 
 ## Paging
 
-Delphi 2009 and Free Pascal 3.2 have no anonymous methods, so paging is a plain loop with a `TTrackberryPager` that does the bookkeeping: it remembers the last item's id (a tariff's `key`) as the cursor, says whether another page follows, and stops a list that cannot make progress (`has_more` with no item, or a page ending on the same item twice) with an `ETrackberryPagingError` rather than looping forever.
+Delphi 2009 and Free Pascal 3.2.2 have no anonymous methods, so paging is a plain loop with a `TTrackberryPager` that does the bookkeeping: it remembers the last item's id (a tariff's `key`) as the cursor, says whether another page follows, and stops a list that cannot make progress (`has_more` with no item, or a page ending on the same item twice) with an `ETrackberryPagingError` rather than looping forever.
 
 ```pascal
 Pager := TTrackberryPager.Create;
