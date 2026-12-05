@@ -147,7 +147,7 @@ type
     { A client with the given token ('' reads TRACKBERRY_API_TOKEN) and the default options.
       Raises EArgumentException when there is no token or it contains spaces or control
       characters. }
-    constructor Create(const AApiToken: string); reintroduce; overload;
+    constructor Create(const AApiToken: string); reintroduce;
     { A client with the given options (copied; the caller keeps Options and may free it). }
     constructor CreateWithOptions(Options: TTrackberryOptions);
     destructor Destroy; override;
@@ -233,8 +233,6 @@ type
   TTrackberryPager = class
   private
     FCursor: string;
-    FSeen: array of string;
-    FSeenCount: Integer;
     function Step(HasMore: Boolean; ItemCount: Integer; const LastKey: string): Boolean;
   public
     { The id to pass as StartingAfter for the next page; '' before the first page and after the last. }
@@ -535,6 +533,7 @@ end;
 constructor TTrackberryClient.CreateWithOptions(Options: TTrackberryOptions);
 var
   Token, BaseUrl, Version: string;
+  I: Integer;
   Opts: TApiClientOptions;
   Transport: THttpTransport;
   Owns: Boolean;
@@ -545,6 +544,9 @@ begin
     GetEnvironmentVariable(TrackberryTokenEnvironmentVariable));
   BaseUrl := NormalizeBaseUrl(Options.BaseUrl);
   Version := Trim(Options.ApiVersion);
+  for I := 1 to Length(Version) do
+    if (Ord(Version[I]) < 32) or (Ord(Version[I]) = 127) then
+      raise EArgumentException.Create('ApiVersion contains control characters.');
   if Options.MaxRetries < 0 then
     raise EArgumentException.Create('MaxRetries cannot be negative.');
   if Options.MaxRetryDelayMs < 0 then
@@ -624,10 +626,8 @@ begin
   FSpecification.Free;
   FWarehouse.Free;
   FWebhooks.Free;
-  inherited Destroy;
   FOwnedOptions.Free;
-  // the token is not kept longer than the client
-  FToken := '';
+  inherited Destroy;
 end;
 
 procedure TTrackberryClient.PrepareRequest(Request: THttpRequest);
@@ -644,6 +644,10 @@ begin
     Request.Headers.SetValue('Trackberry-Version', FApiVersion);
 
   Request.Headers.SetValue('User-Agent', TrackberryUserAgent);
+
+  // An explicitly empty key (a caller passing '') would send a blank header the API rejects.
+  if Request.Headers.Has('Idempotency-Key') and (Request.Headers.Value('Idempotency-Key') = '') then
+    raise EArgumentException.Create('The Idempotency-Key is empty: pass a key or none.');
 
   // One key per call, kept across the retries (PrepareRequest runs once, before the first try).
   if TakesAutomaticIdempotencyKey(Request.Method, Path) and
@@ -742,8 +746,6 @@ begin
 end;
 
 function TTrackberryPager.Step(HasMore: Boolean; ItemCount: Integer; const LastKey: string): Boolean;
-var
-  I: Integer;
 begin
   Result := HasMore;
   if not HasMore then
@@ -753,14 +755,10 @@ begin
   end;
   if (ItemCount = 0) or (LastKey = '') then
     raise ETrackberryPagingError.Create('A list said has_more with no item to continue after.');
-  for I := 0 to FSeenCount - 1 do
-    if FSeen[I] = LastKey then
-      raise ETrackberryPagingError.Create('A list ended a page on ' + LastKey +
-        ' again; stopping rather than looping.');
-  if FSeenCount = Length(FSeen) then
-    SetLength(FSeen, FSeenCount * 2 + 8);
-  FSeen[FSeenCount] := LastKey;
-  Inc(FSeenCount);
+  // a cursor that does not move would fetch the same page forever
+  if LastKey = FCursor then
+    raise ETrackberryPagingError.Create('A list ended a page on ' + LastKey +
+      ' again; stopping rather than looping.');
   FCursor := LastKey;
 end;
 

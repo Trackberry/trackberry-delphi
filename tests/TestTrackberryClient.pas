@@ -961,33 +961,112 @@ begin
   end;
 end;
 
-procedure TestTokenFromEnvironmentOrMissing;
+procedure TestTokenMissing;
+var
+  Fake: TFakeTransport;
+  Options: TTrackberryOptions;
+begin
+  if Trim(GetEnvironmentVariable(TrackberryTokenEnvironmentVariable)) <> '' then
+  begin
+    Skip('TRACKBERRY_API_TOKEN is set (scripts/test.sh runs this test without it)');
+    Exit;
+  end;
+  Fake := TFakeTransport.Create;
+  Options := TestOptions(Fake);
+  try
+    Options.ApiToken := '';
+    Check(ClientFails(Options), 'no token and no environment variable: EArgumentException');
+  finally
+    Options.Free;
+    Fake.Free;
+  end;
+end;
+
+procedure TestTokenFromEnvironment;
 var
   Fake: TFakeTransport;
   Options: TTrackberryOptions;
   Client: TTestClient;
   FromEnv: string;
 begin
+  FromEnv := Trim(GetEnvironmentVariable(TrackberryTokenEnvironmentVariable));
+  if FromEnv = '' then
+  begin
+    Skip('TRACKBERRY_API_TOKEN is not set (scripts/test.sh runs this test with it)');
+    Exit;
+  end;
   Fake := TFakeTransport.Create;
   try
     Fake.Reply(200, OrgJson);
     Options := TestOptions(Fake);
     Options.ApiToken := '';
-    FromEnv := Trim(GetEnvironmentVariable(TrackberryTokenEnvironmentVariable));
-    if FromEnv = '' then
-      Check(ClientFails(Options), 'no token and no environment variable: EArgumentException')
-    else
-    begin
-      Client := TTestClient.CreateWithOptions(Options);
-      try
-        Client.Organization.GetOrganization.Free;
-        CheckEqualStr('Bearer ' + FromEnv, Fake.Seen[0].Headers.Value('Authorization'), 'token read from the environment');
-      finally
-        Client.Free;
-      end;
-    end;
+    Client := TTestClient.CreateWithOptions(Options);
     Options.Free;
+    try
+      Client.Organization.GetOrganization.Free;
+      CheckEqualStr('Bearer ' + FromEnv, Fake.Seen[0].Headers.Value('Authorization'), 'token read from the environment');
+    finally
+      Client.Free;
+    end;
   finally
+    Fake.Free;
+  end;
+end;
+
+procedure TestEmptyIdempotencyKeyIsRejected;
+var
+  Fake: TFakeTransport;
+  Client: TTestClient;
+  Track: TTrackShipmentRequest;
+  Params: TRecordErpExportParams;
+  Raised1, Raised2: Boolean;
+begin
+  Fake := TFakeTransport.Create;
+  Client := NewTestClient(Fake);
+  Track := TTrackShipmentRequest.Create;
+  Params := TRecordErpExportParams.Create;
+  Raised1 := False;
+  Raised2 := False;
+  try
+    Fake.Reply(200, '{}');
+    try
+      Client.Shipments.TrackShipment('', Track).Free;
+    except
+      on EArgumentException do
+        Raised1 := True;
+    end;
+    Params.IdempotencyKey := '';
+    try
+      RecordExport(Client, Params);
+    except
+      on EArgumentException do
+        Raised2 := True;
+    end;
+    Check(Raised1, 'TrackShipment with an empty key raises');
+    Check(Raised2, 'an empty key in Params raises');
+    CheckEqualInt(0, Fake.SeenCount, 'nothing was sent');
+  finally
+    Params.Free;
+    Track.Free;
+    Client.Free;
+    Fake.Free;
+  end;
+end;
+
+procedure TestApiVersionValidation;
+var
+  Fake: TFakeTransport;
+  Options: TTrackberryOptions;
+begin
+  Fake := TFakeTransport.Create;
+  Options := TestOptions(Fake);
+  try
+    Options.ApiVersion := '2026-10-01' + #13#10 + 'X-Evil: 1';
+    Check(ClientFails(Options), 'CR/LF in ApiVersion');
+    Options.ApiVersion := '2026-' + #7 + '10-01';
+    Check(ClientFails(Options), 'control character in ApiVersion');
+  finally
+    Options.Free;
     Fake.Free;
   end;
 end;
@@ -1252,7 +1331,10 @@ begin
   RunTest('errors: ErrorMessage keeps non-ANSI text', TestErrorKeepsUnicodeMessage);
   RunTest('token: resolution and trimming', TestTokenResolution);
   RunTest('token: whitespace and control characters rejected', TestTokenRejected);
-  RunTest('token: environment variable or missing', TestTokenFromEnvironmentOrMissing);
+  RunTest('token: missing', TestTokenMissing);
+  RunTest('token: from the environment', TestTokenFromEnvironment);
+  RunTest('errors: an empty Idempotency-Key is rejected', TestEmptyIdempotencyKeyIsRejected);
+  RunTest('options: ApiVersion validation', TestApiVersionValidation);
   RunTest('token: trimmed on the wire', TestTokenTrimmedOnTheWire);
   RunTest('token: not in the public options', TestTokenNotInClientOptions);
   RunTest('options: validation', TestOptionValidation);

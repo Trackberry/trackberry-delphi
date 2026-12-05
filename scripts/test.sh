@@ -52,7 +52,11 @@ run_suite() {
   return $code
 }
 
+# The token-from-environment tests need both states: the default runs have no token variable,
+# the third run has one (the other tests do not depend on it).
 status=0
+unset TRACKBERRY_API_TOKEN
 run_suite default || status=1
 TRACKBERRY_TEST_CP=1252 run_suite cp1252 || status=1
+TRACKBERRY_API_TOKEN=tb_token_from_the_environment_for_tests run_suite env || status=1
 exit $status
