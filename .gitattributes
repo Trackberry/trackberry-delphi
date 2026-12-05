@@ -9,3 +9,7 @@ bin/* text eol=lf
 *.dpr text eol=crlf
 *.inc text eol=crlf
 *.lpk text eol=lf
+*.dpk text eol=crlf
+*.dproj text eol=crlf
+*.groupproj text eol=crlf
+*.dfm text eol=crlf

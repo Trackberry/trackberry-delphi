@@ -1,0 +1,78 @@
+package TrackberryClient;
+
+{ Runtime-only package for the Trackberry API client (Delphi 10 Seattle and later; Windows,
+  Win32 and Win64). It holds the hand-written units, the Trackberry.Runtime.* units and the
+  generated Trackberry.Models and Trackberry.Api.<Tag> units, and nothing that needs the IDE.
+  Trackberry.Runtime.Http.FpHttp is Free Pascal only and is not part of it.
+
+  Trackberry.Runtime.Http.WinHttp refuses to compile on any non-Windows target (a compile-time error),
+  so this package is for Windows. For macOS, iOS, Android and Linux add the src folders to the
+  search path instead: Trackberry.Runtime.Http then picks the System.Net.HttpClient transport. }
+
+{$IFDEF IMPLICITBUILDING This IFDEF should not be used by users}
+{$ALIGN 8}
+{$ASSERTIONS ON}
+{$BOOLEVAL OFF}
+{$DEBUGINFO OFF}
+{$EXTENDEDSYNTAX ON}
+{$IMPORTEDDATA ON}
+{$IOCHECKS ON}
+{$LOCALSYMBOLS ON}
+{$LONGSTRINGS ON}
+{$OPENSTRINGS ON}
+{$OPTIMIZATION OFF}
+{$OVERFLOWCHECKS OFF}
+{$RANGECHECKS OFF}
+{$REFERENCEINFO ON}
+{$SAFEDIVIDE OFF}
+{$STACKFRAMES ON}
+{$TYPEDADDRESS OFF}
+{$VARSTRINGCHECKS ON}
+{$WRITEABLECONST OFF}
+{$MINENUMSIZE 1}
+{$IMAGEBASE $400000}
+{$DEFINE DEBUG}
+{$ENDIF IMPLICITBUILDING}
+{$DESCRIPTION 'Trackberry API client'}
+{$LIBSUFFIX AUTO}
+{$RUNONLY}
+{$IMPLICITBUILD ON}
+
+requires
+  rtl;
+
+contains
+  Trackberry.Client in '..\..\src\Trackberry.Client.pas',
+  Trackberry.Webhooks in '..\..\src\Trackberry.Webhooks.pas',
+  Trackberry.Runtime.Client in '..\..\src\runtime\Trackberry.Runtime.Client.pas',
+  Trackberry.Runtime.Hash in '..\..\src\runtime\Trackberry.Runtime.Hash.pas',
+  Trackberry.Runtime.Http.NetHttp in '..\..\src\runtime\Trackberry.Runtime.Http.NetHttp.pas',
+  Trackberry.Runtime.Http.WinHttp in '..\..\src\runtime\Trackberry.Runtime.Http.WinHttp.pas',
+  Trackberry.Runtime.Http in '..\..\src\runtime\Trackberry.Runtime.Http.pas',
+  Trackberry.Runtime.Json in '..\..\src\runtime\Trackberry.Runtime.Json.pas',
+  Trackberry.Runtime.Types in '..\..\src\runtime\Trackberry.Runtime.Types.pas',
+  Trackberry.Api.AlertsAndChecks in '..\..\src\generated\Trackberry.Api.AlertsAndChecks.pas',
+  Trackberry.Api.Automations in '..\..\src\generated\Trackberry.Api.Automations.pas',
+  Trackberry.Api.BiFeeds in '..\..\src\generated\Trackberry.Api.BiFeeds.pas',
+  Trackberry.Api.Companies in '..\..\src\generated\Trackberry.Api.Companies.pas',
+  Trackberry.Api.CustomerLinks in '..\..\src\generated\Trackberry.Api.CustomerLinks.pas',
+  Trackberry.Api.Documents in '..\..\src\generated\Trackberry.Api.Documents.pas',
+  Trackberry.Api.Emails in '..\..\src\generated\Trackberry.Api.Emails.pas',
+  Trackberry.Api.EmailsAndClaimPacks in '..\..\src\generated\Trackberry.Api.EmailsAndClaimPacks.pas',
+  Trackberry.Api.ErpSandbox in '..\..\src\generated\Trackberry.Api.ErpSandbox.pas',
+  Trackberry.Api.FreeTime in '..\..\src\generated\Trackberry.Api.FreeTime.pas',
+  Trackberry.Api.Labels in '..\..\src\generated\Trackberry.Api.Labels.pas',
+  Trackberry.Api.Organization in '..\..\src\generated\Trackberry.Api.Organization.pas',
+  Trackberry.Api.PackingLines in '..\..\src\generated\Trackberry.Api.PackingLines.pas',
+  Trackberry.Api.PreAllocations in '..\..\src\generated\Trackberry.Api.PreAllocations.pas',
+  Trackberry.Api.ProductsAndOrders in '..\..\src\generated\Trackberry.Api.ProductsAndOrders.pas',
+  Trackberry.Api.SavedViews in '..\..\src\generated\Trackberry.Api.SavedViews.pas',
+  Trackberry.Api.ShipmentActions in '..\..\src\generated\Trackberry.Api.ShipmentActions.pas',
+  Trackberry.Api.ShipmentNotes in '..\..\src\generated\Trackberry.Api.ShipmentNotes.pas',
+  Trackberry.Api.Shipments in '..\..\src\generated\Trackberry.Api.Shipments.pas',
+  Trackberry.Api.Specification in '..\..\src\generated\Trackberry.Api.Specification.pas',
+  Trackberry.Api.Warehouse in '..\..\src\generated\Trackberry.Api.Warehouse.pas',
+  Trackberry.Api.Webhooks in '..\..\src\generated\Trackberry.Api.Webhooks.pas',
+  Trackberry.Models in '..\..\src\generated\Trackberry.Models.pas';
+
+end.
