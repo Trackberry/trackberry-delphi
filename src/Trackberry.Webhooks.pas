@@ -179,6 +179,8 @@ begin
     on EConvertError do
       raise EArgumentException.Create('The webhook secret is not whsec_ followed by base64.');
   end;
+  if Length(Result) = 0 then
+    raise EArgumentException.Create('The webhook secret is empty after whsec_.');
 end;
 
 function SignedContent(const Id, Timestamp: string; const Payload: TBytes): TBytes;

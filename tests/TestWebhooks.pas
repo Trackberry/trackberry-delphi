@@ -94,8 +94,12 @@ var
 begin
   Event := TTrackberryWebhook.VerifyAt(StringToUtf8Bytes(Payload), MsgId, TimestampText, Signature,
     Secret, 3600, Timestamp + 3000);
-  Event.Free;
-  Check(True, 'a tolerance of an hour accepts 50 minutes');
+  try
+    Check(Event <> nil, 'a tolerance of an hour accepts 50 minutes');
+    CheckEqualInt(2432232314, Event.Json.Find('test').AsInt64, 'and returns the event');
+  finally
+    Event.Free;
+  end;
 end;
 
 procedure TestRefusals;
@@ -134,6 +138,7 @@ procedure TestBadSecretIsAnArgumentError;
 begin
   CheckEqualStr('EArgumentException', Outcome(Timestamp, Payload, MsgId, TimestampText, Signature, ''), 'empty secret');
   CheckEqualStr('EArgumentException', Outcome(Timestamp, Payload, MsgId, TimestampText, Signature, 'whsec_not base64!'), 'secret not base64');
+  CheckEqualStr('EArgumentException', Outcome(Timestamp, Payload, MsgId, TimestampText, Signature, 'whsec_'), 'whsec_ alone');
 end;
 
 procedure TestHeaderObjectCaseInsensitiveAndNow;
