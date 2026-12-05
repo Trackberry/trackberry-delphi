@@ -1,7 +1,257 @@
 # Trackberry for Delphi and Free Pascal
 
-Client library for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi (2009 or later) and Free Pascal (3.2+), generated with [openapi-pascal](https://github.com/Trackberry/openapi-pascal).
+The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi (2009 or later) and Free Pascal (3.2 or later): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
 
-Work in progress.
+The models and one API class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
 
-MIT licensed.
+## Install
+
+There is no package manager step: copy or clone the repository and add these folders to your compiler's unit search path.
+
+```
+src
+src/runtime
+src/generated
+```
+
+- **Delphi 2009 or later**: add them under Project, Options, Delphi Compiler, Search path (or the library path). HTTPS goes through WinHTTP and the operating system's certificates, no extra DLLs.
+- **Free Pascal 3.2 or later**: compile with `-MDELPHIUNICODE` (UnicodeString, Delphi-style units) and `-Fusrc -Fusrc/runtime -Fusrc/generated`. On Windows HTTPS goes through WinHTTP. On Linux and macOS it uses `fphttpclient` with OpenSSL 3 (`libssl.so.3` / `libcrypto.so.3`, package `libssl3` on current distributions; on macOS `brew install openssl@3`), loaded at run time. Certificates and host names are verified against the system store.
+
+The library uses no generics, anonymous methods or inline variables, and no Delphi-only or Free Pascal-only units, so the same sources build with both compilers. Put `OpenApi.Types` last in a `uses` clause that also names `Classes`: Free Pascal's own `Classes` declares a different `TStringArray`.
+
+## Quick start
+
+```pascal
+uses
+  SysUtils, Trackberry.Models, Trackberry.Api, Trackberry.Client, OpenApi.Types;
+
+var
+  Client: TTrackberryClient;
+  Page: TListShipmentsResponse;
+  I: Integer;
+begin
+  Client := TTrackberryClient.Create('tb_...');  // '' reads TRACKBERRY_API_TOKEN
+  try
+    Page := Client.Shipments.ListShipments;
+    try
+      for I := 0 to Page.Data.Count - 1 do
+        WriteLn(Page.Data[I].Id, ' ', Page.Data[I].Reference);
+    finally
+      Page.Free;
+    end;
+  finally
+    Client.Free;
+  end;
+end;
+```
+
+The client has one property per section of the API reference: `Shipments`, `ShipmentActions`, `Documents`, `Companies`, `AlertsAndChecks`, `FreeTime`, `PackingLines`, `Webhooks` and so on, each a generated `TTrackberry<Section>Api`. Rules for the generated methods:
+
+- Path parameters and required query parameters are positional. Optional ones are properties of a `T<Operation>Params` object you create, set and free yourself (pass nothing, or `nil`, for none). A property is sent only when you set it.
+- A request body is the model instance; you keep ownership of it.
+- The result is a model instance you free, a `TJsonNode` when the response has no named shape, nothing for a 204, and `TBytes` for a file download.
+- A null in a response is `<Property>IsNull`, and absence is `Has<Property>`.
+
+[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export.
+
+`upload_document` and `replace_document` take `multipart/form-data`, which the generator does not support yet, so they have no method here. Every other operation does.
+
+### Options
+
+```pascal
+var
+  Options: TTrackberryOptions;
+  Client: TTrackberryClient;
+begin
+  Options := TTrackberryOptions.Create;
+  try
+    Options.ApiToken := 'tb_...';            // default: TRACKBERRY_API_TOKEN
+    Options.ApiVersion := '2026-10-01';      // default: TrackberryApiVersion; '' sends none
+    Options.MaxRetries := 3;                 // default 3; 0 turns retries off
+    Options.MaxRetryDelayMs := 30000;        // default 30 seconds
+    Options.TimeoutMs := 100000;             // per try, default 100 seconds
+    Options.BaseUrl := 'https://trackberry.com/api/v1';
+    Client := TTrackberryClient.CreateWithOptions(Options);
+  finally
+    Options.Free;  // the client copied what it needs
+  end;
+  ...
+```
+
+`Options.Transport` replaces the HTTP layer (a proxy, custom TLS settings, tests): any `THttpTransport` from `OpenApi.Http`. The client does not free a transport you give it; without one it makes the default (WinHTTP, or `fphttpclient`) and frees it with the client.
+
+The token is trimmed (a token read from a file often ends in a newline) and must not contain spaces or control characters. The client keeps it in one private field and sends it only as `Authorization: Bearer`; it never appears in `Client.Options`, in exception messages, or in the `User-Agent`.
+
+A client is not verified for concurrent use: use one per thread unless your transport is thread-safe.
+
+## API version
+
+Every request carries `Trackberry-Version`: by default `TrackberryApiVersion`, the version this release was generated from. Answers keep the shape the library was built for even after your organization's pin moves forward in settings. Set `Options.ApiVersion` to send another, or to `''` to get the organization's pinned version. A generated `Params` object's `TrackberryVersion` overrides it for one call.
+
+## Errors
+
+An answer outside 2xx raises an `ETrackberryError`, after any retries. It carries `StatusCode`, `ErrorType`, `Code`, `Message`, `Param`, `RequestId` (the `X-Request-Id` to quote to support), `RetryAfterMs` (-1 when the answer had no `Retry-After`), `ResponseBody` and `Headers`. Branch on `Code`, show the message to people. Codes the library does not know yet arrive as they are. Fields the answer did not carry are `''`.
+
+| Exception | When |
+| --- | --- |
+| `ETrackberryAuthenticationError` | 401: missing, malformed, revoked or expired token |
+| `ETrackberryPermissionError` | 403: a read token writing (`insufficient_scope`), billing |
+| `ETrackberryNotFoundError` | 404: no such object in the token's organization |
+| `ETrackberryInvalidRequestError` | 400, 409, 422: the request cannot be done as sent; `Param` names the culprit |
+| `ETrackberryIdempotencyError` | an `ETrackberryInvalidRequestError` about the `Idempotency-Key` (see below) |
+| `ETrackberryRateLimitError` | 429 once the retries are spent; wait `RetryAfterMs` |
+| `ETrackberryError` | anything else, a 5xx included |
+
+They are all descendants of `EApiError` from `OpenApi.Client`. When the body is not the API's error body (a proxy's error page), the status picks the class.
+
+```pascal
+try
+  Recorded := Client.ShipmentActions.RecordErpExport(Id, Body);
+  Recorded.Free;
+except
+  on E: ETrackberryInvalidRequestError do
+    if E.Code = 'unknown_figures_version' then
+      WriteLn('The figures changed while importing: import again on the next poll.')
+    else
+      raise;
+  on E: ETrackberryNotFoundError do
+    WriteLn(E.ErrorMessage, ' (request ', E.RequestId, ')');
+end;
+```
+
+Free Pascal stores `Exception.Message` as an `AnsiString`, which loses characters outside the system code page. `E.ErrorMessage` holds the same text as a `UnicodeString` on both compilers: show that one to people.
+
+A network failure after the retries surfaces as `EHttpTransportError` (from `OpenApi.Http`; `IsTimeout` tells a timeout apart), a try that took longer than `TimeoutMs` included.
+
+## Retries and idempotency
+
+The client retries on 429, 502, 503, 504, a connection failure or timeout, and a 409 `idempotency_key_in_progress` (the first request with that key is still running). It waits as long as `Retry-After` says when the answer has it, and otherwise backs off exponentially with full jitter (a random wait up to 0.5 s, 1 s, then 2 s, capped at `MaxRetryDelayMs`). Three retries by default. A `Retry-After` longer than `MaxRetryDelayMs` is not waited for: the exception is raised with `RetryAfterMs` set.
+
+A `GET` is always retried. A write is retried only when it carries an `Idempotency-Key`, which makes the retry safe: the API answers a repeat with the first answer instead of doing the write twice. So the client gives every write a random UUID key, the same one for all its retries, unless you pass your own in the call's `Params`:
+
+```pascal
+Params := TRecordErpExportParams.Create;
+try
+  // Your own key: the same import retried tomorrow is still recorded once.
+  Params.IdempotencyKey := 'export-' + Id + '-' + FiguresVersion;
+  Recorded := Client.ShipmentActions.RecordErpExport(Id, Body, Params);
+finally
+  Params.Free;
+end;
+```
+
+Three operations handle the key their own way (shared by the organization's tokens, no `Idempotent-Replayed` header) and get no automatic key: `TrackShipment` (the key is a required argument), `UploadDocument` and `SimulateShipmentEvent`. Two more keep the key on the delivery they make, for 30 days: `SendWebhookTestEvent` and `RedeliverWebhookDelivery`. They do get an automatic key, which only makes their own retries safe. `SimulateShipmentEvent` without a key is sent once. A key reused with a different request raises an `ETrackberryIdempotencyError` with code `idempotency_key_reused`; an answer too large to keep raises one with code `idempotency_response_too_large` and the object's URL in `E.Location`.
+
+## Paging
+
+Delphi 2009 and Free Pascal 3.2 have no anonymous methods, so paging is a plain loop with a `TTrackberryPager` that does the bookkeeping: it remembers the last item's id (a tariff's `key`) as the cursor, says whether another page follows, and stops a list that cannot make progress (`has_more` with no item, or a page ending on the same item twice) with an `ETrackberryPagingError` rather than looping forever.
+
+```pascal
+Pager := TTrackberryPager.Create;
+Params := TListCompaniesParams.Create;
+try
+  Params.Q := 'fruit';
+  repeat
+    if Pager.HasCursor then
+      Params.StartingAfter := Pager.Cursor;
+    Page := Client.Companies.ListCompanies(Params);
+    try
+      for I := 0 to Page.Data.Count - 1 do
+        WriteLn(Page.Data[I].Name);
+      More := Pager.Advance(Page);  // call it before freeing the page
+    finally
+      Page.Free;
+    end;
+  until not More;
+finally
+  Params.Free;
+  Pager.Free;
+end;
+```
+
+`Advance` has one overload for every operation that takes `starting_after`: shipments, pending shipments, messages, share links, import reports, companies, alerts, checks, warehouses, closures, labels, automation runs, carrier free times, free time rules and tariffs, held emails, products, purchase orders, expected shipments and webhook deliveries. Leave the loop early with `Break`; only the pages you read are fetched. One pager per list you walk.
+
+## Webhooks
+
+Verify a delivery before acting on it, with the raw body exactly as received:
+
+```pascal
+uses
+  Trackberry.Webhooks;
+
+var
+  Event: TTrackberryWebhookEvent;
+begin
+  try
+    Event := TTrackberryWebhook.Verify(Body, WebhookId, WebhookTimestamp, WebhookSignature, 'whsec_...');
+  except
+    on ETrackberryWebhookError do
+    begin
+      // answer 400
+      Exit;
+    end;
+  end;
+  try
+    if Event.HasTest and Event.Test then
+      Exit;  // a test delivery from settings: its data is made up, do not act on it
+    if Event.EventType = 'shipment.erp_ready' then
+      WriteLn(Event.Data.Find('object').Find('id').AsString, ' is ready');
+  finally
+    Event.Free;
+  end;
+end;
+```
+
+`Verify` checks the Standard Webhooks signature (`webhook-id`, `webhook-timestamp`, `webhook-signature`; HMAC-SHA256 keyed with the secret after `whsec_`, several `v1,` signatures separated by spaces, compared in constant time) and refuses a timestamp more than 5 minutes from now (an optional last argument changes the tolerance, in seconds). Overloads take the body as a `string` or as `TBytes`, and the three header values separately or as a `THttpHeaders` (names are matched case-insensitively). It returns the event: `Id` (use it to drop duplicate deliveries), `EventType`, `ApiVersion`, `CreatedAt` (when `HasCreatedAt`), `Livemode` and `Test` (when `HasLivemode` / `HasTest`), `Json` (the whole event) and `Data`. `TTrackberryWebhook.Sign` makes a valid signature for tests of your own endpoint.
+
+The API description has no named models for webhook events, so `Data` is a `TJsonNode`; the generated models can read the objects inside it (`TShipment.FromJson(Event.Data.Find('object'))`). A webhook speaks the API version your organization is pinned to, not the library's: read it defensively.
+
+## Sandbox
+
+```pascal
+if Client.IsSandbox then
+  WriteLn('This token belongs to a sandbox organization.');
+```
+
+`IsSandbox` reads `sandbox` from `get_organization` once and remembers it (a failed call is not remembered). In a sandbox, `Client.ErpSandbox.SimulateShipmentEvent` makes things happen to a shipment (a new ETA, a corrected packing list) so you can see what your integration does; webhook events from a sandbox have `Livemode` false and come with a `Trackberry-Sandbox: true` header.
+
+## Files
+
+`DownloadDocumentFile` and `DownloadClaimPack` return the file's bytes (`TBytes`).
+
+## Development
+
+```
+openapi/openapi.json     the spec snapshot the client is generated from
+openapi-pascal.version   the openapi-pascal commit the generator and the runtime come from
+bin/regenerate           the only way src/generated and src/runtime change
+src/runtime/             OpenApi.* units: JSON, HTTP, retries, hashing (vendored, never edited by hand)
+src/generated/           Trackberry.Models and Trackberry.Api (generated, never edited by hand)
+src/                     Trackberry.Client and Trackberry.Webhooks (hand-written)
+tests/                   unit tests with a fake transport, and the Prism smoke tests
+examples/                small programs that compile in CI
+prism/                   the pinned Prism mock server
+```
+
+Dialect rules for hand-written code (from openapi-pascal's `CONTRACT.md`): `{$MODE DELPHIUNICODE}` on Free Pascal, no generics, anonymous methods, inline variables or record methods, short RTL unit names (`SysUtils`, not `System.SysUtils`), and ASCII-only source files (write other characters as `#$00E9`).
+
+```sh
+scripts/test.sh            # needs Free Pascal 3.2.2; compiles with heaptrc and fails on a leak
+
+# The smoke tests, against a mock of the spec that answers with its examples (Node 22 or later):
+npm ci --prefix prism --ignore-scripts
+node prism/node_modules/@stoplight/prism-cli/dist/index.js mock --host 127.0.0.1 --port 4010 openapi/openapi.json &
+TRACKBERRY_BASE_URL=http://127.0.0.1:4010 scripts/test.sh
+```
+
+### Regenerating
+
+```sh
+bin/regenerate
+```
+
+clones [openapi-pascal](https://github.com/Trackberry/openapi-pascal) at the commit in `openapi-pascal.version` (or uses `OPENAPI_PASCAL_DIR=/path/to/checkout`, which must be at that commit), copies its `runtime/` into `src/runtime`, and regenerates `src/generated` from `openapi/openapi.json`. It needs git and Ruby (CI uses 4.0). CI runs it and fails on any difference, so never edit those two folders by hand. A spec change arrives as a pull request that updates `openapi/`, runs `bin/regenerate`, and commits the result; moving to a newer generator is a change of `openapi-pascal.version` the same way.
+
+## Licence
+
+MIT, see [LICENSE](LICENSE).
