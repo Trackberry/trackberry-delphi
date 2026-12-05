@@ -354,7 +354,8 @@ function UtcNow: TDateTime;
 var
   ST: {$IFDEF FPC}Windows.TSystemTime{$ELSE}Winapi.Windows.TSystemTime{$ENDIF}; // not SysUtils.TSystemTime (FPC has its own)
 begin
-  FillChar(ST, SizeOf(ST), 0);
+  // Default() rather than FillChar: FPC hints that a var argument "does not seem to be initialized".
+  ST := Default({$IFDEF FPC}Windows.TSystemTime{$ELSE}Winapi.Windows.TSystemTime{$ENDIF});
   {$IFDEF FPC}Windows.GetSystemTime(ST){$ELSE}Winapi.Windows.GetSystemTime(ST){$ENDIF};
   Result := EncodeDate(ST.wYear, ST.wMonth, ST.wDay) +
     EncodeTime(ST.wHour, ST.wMinute, ST.wSecond, ST.wMilliseconds);
