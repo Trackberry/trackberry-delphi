@@ -1,0 +1,57 @@
+name: Release
+
+# Pushing a tag vX.Y.Z runs the whole CI (Linux and Windows tests with the Prism mock, the
+# regenerate check), then publishes a GitHub release with the source zip and the CHANGELOG
+# section as notes. Tag a commit on main after bumping the version (see "Releasing" in README).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Publish the release
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Check the tag against the version strings
+        run: scripts/check-version.sh "$GITHUB_REF_NAME"
+
+      - name: Build the zip
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          git archive --format=zip --prefix="trackberry-delphi-$version/" \
+            -o "trackberry-delphi-$version.zip" HEAD \
+            src examples packages boss.json Delphinus.Info.json Delphinus.Install.json \
+            README.md LICENSE CHANGELOG.md
+          unzip -l "trackberry-delphi-$version.zip"
+
+      - name: Extract the release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            /^## / { if (found) exit; if (index($0, "## " v) == 1) { found = 1; next } }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "no CHANGELOG section for $version" >&2; exit 1; }
+          cat notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" "trackberry-delphi-$version.zip" \
+            --title "trackberry-delphi $version" --notes-file notes.md --verify-tag
