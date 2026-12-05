@@ -6,9 +6,10 @@ unit MainForm;
   The call to the API runs on a worker thread (TThread.CreateAnonymousThread); the result
   goes back to the window with TThread.Queue. The worker never touches a control. Closing the
   window while a call is running is safe: the window marks a shared state object as cancelled,
-  and the queued hand-back looks at it before it touches the (by then destroyed) form. The
-  call itself cannot be interrupted, so it ends on its own at the latest after the timeout set
-  in FetchShipments. }
+  waits for the worker thread to end, and drops any hand-back still queued, so nothing is queued
+  after the application is torn down. The call itself cannot be interrupted: with TimeoutMs
+  15000 and one retry, closing the window can take up to about 2 x 15 seconds plus the retry
+  backoff, during which the window does not respond. }
 
 interface
 
@@ -45,6 +46,8 @@ type
   private
     FState: ILoadState;
     FLoading: Boolean;
+    FWorker: TThread;
+    procedure ReleaseWorker;
     procedure SetBusy(Busy: Boolean);
     procedure ShowResult(const Rows: TShipmentRows; const ErrorText: string);
   end;
@@ -114,7 +117,7 @@ begin
           // the raw text keeps a status this SDK version does not know yet
           Result[I].Status := Shipment.StatusText;
           if Shipment.EtaIsValid then
-            Result[I].Eta := FormatDateTime('yyyy-mm-dd hh:nn', Shipment.Eta)
+            Result[I].Eta := FormatDateTime('yyyy-mm-dd hh":"nn', Shipment.Eta)
           else
             Result[I].Eta := Shipment.EtaText;
         end;
@@ -145,15 +148,17 @@ procedure TFormMain.btnLoadClick(Sender: TObject);
 var
   Token: string;
   State: ILoadState;
+  Worker: TThread;
 begin
   if FLoading then
     Exit;
+  ReleaseWorker;  // the previous call is over: its thread is ending
   if FState = nil then
     FState := TLoadState.Create;
   State := FState;
   Token := Trim(edToken.Text);
   SetBusy(True);
-  TThread.CreateAnonymousThread(
+  Worker := TThread.CreateAnonymousThread(
     procedure
     var
       Rows: TShipmentRows;
@@ -167,7 +172,7 @@ begin
         on E: Exception do
           ErrorText := DescribeError(E);
       end;
-      TThread.Queue(nil,
+      TThread.Queue(Worker,
         procedure
         begin
           // the window may be gone: do not touch it then
@@ -175,7 +180,21 @@ begin
             Exit;
           ShowResult(Rows, ErrorText);
         end);
-    end).Start;
+    end);
+  Worker.FreeOnTerminate := False;  // the window waits for it and frees it
+  FWorker := Worker;
+  Worker.Start;
+end;
+
+procedure TFormMain.ReleaseWorker;
+begin
+  if FWorker = nil then
+    Exit;
+  // The worker only calls Queue, never Synchronize, so waiting for it cannot deadlock.
+  FWorker.WaitFor;
+  TThread.RemoveQueuedEvents(FWorker);
+  FWorker.Free;
+  FWorker := nil;
 end;
 
 procedure TFormMain.SetBusy(Busy: Boolean);
@@ -217,6 +236,7 @@ procedure TFormMain.FormDestroy(Sender: TObject);
 begin
   if FState <> nil then
     FState.Cancel;
+  ReleaseWorker;
 end;
 
 end.
