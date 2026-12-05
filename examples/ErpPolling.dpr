@@ -36,6 +36,7 @@ procedure ImportShipment(Client: TTrackberryClient; Shipment: TShipment);
 var
   Consignment: TErpConsignment;
   Body: TRecordErpExportRequest;
+  Params: TRecordErpExportParams;
   Recorded: TErpExport;
 begin
   Consignment := Client.Shipments.GetErpConsignment(Shipment.Id);
@@ -47,10 +48,13 @@ begin
     // ... import the consignment into the ERP here ...
 
     Body := TRecordErpExportRequest.Create;
+    Params := TRecordErpExportParams.Create;
     try
       Body.FiguresVersion := Consignment.FiguresVersion;
+      // Your own key: the same import retried tomorrow is still recorded once.
+      Params.IdempotencyKey := 'export-' + Shipment.Id + '-' + Consignment.FiguresVersion;
       try
-        Recorded := Client.ShipmentActions.RecordErpExport(Shipment.Id, Body);
+        Recorded := Client.ShipmentActions.RecordErpExport(Shipment.Id, Body, Params);
         try
           WriteLn('  recorded: ', Recorded.ReviewStatus);
         finally
@@ -65,6 +69,7 @@ begin
             raise;
       end;
     finally
+      Params.Free;
       Body.Free;
     end;
   finally
