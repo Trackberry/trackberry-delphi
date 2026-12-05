@@ -1,0 +1,107 @@
+name: CI
+
+# Compiles the library, the tests (heaptrc on: unfreed memory fails the run) and the example
+# with Free Pascal on Linux and Windows, runs the unit tests and the smoke tests against a Prism
+# mock of openapi/openapi.json (deterministic, no secrets), and checks that src/generated and
+# src/runtime are exactly what bin/regenerate writes. Delphi itself is not in CI: the sources
+# follow the dialect rules of openapi-pascal's CONTRACT.md, which both compilers accept.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install Free Pascal (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fpc
+
+      - name: Install Free Pascal (Windows)
+        if: runner.os == 'Windows'
+        uses: gcarreno/setup-lazarus@v3
+        with:
+          lazarus-version: stable
+
+      - name: Show the compiler
+        run: fpc -iV
+
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Install the mock server
+        run: npm ci --prefix prism --ignore-scripts --no-audit --no-fund
+
+      # The spec's own examples, served on a free local port.
+      - name: Start the mock server
+        run: |
+          port="$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')"
+          nohup node prism/node_modules/@stoplight/prism-cli/dist/index.js mock --host 127.0.0.1 --port "$port" openapi/openapi.json > prism.log 2>&1 &
+          echo "PRISM_PID=$!" >> "$GITHUB_ENV"
+          echo "TRACKBERRY_BASE_URL=http://127.0.0.1:$port" >> "$GITHUB_ENV"
+          for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$port/" && exit 0; sleep 1; done
+          cat prism.log; exit 1
+
+      - name: Unit and smoke tests
+        run: scripts/test.sh
+
+      - name: Build the example
+        run: |
+          mkdir -p build/example
+          fpc -MDELPHIUNICODE -Sh -vew -Fusrc -Fusrc/runtime -Fusrc/generated -FEbuild/example -FUbuild/units examples/ErpPolling.dpr
+
+      - name: Stop the mock server
+        if: always()
+        run: |
+          [ -n "${PRISM_PID:-}" ] || exit 0
+          tail -n 40 prism.log || true
+          kill "$PRISM_PID" 2> /dev/null || true
+
+  generated:
+    name: Generated code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Regenerate
+        run: bin/regenerate
+
+      - name: Compare
+        run: |
+          git add --intent-to-add --all src
+          if ! git diff --exit-code -- src openapi-pascal.version; then
+            echo "::error::src/generated or src/runtime differs from what bin/regenerate writes. Never edit them by hand: run bin/regenerate and commit the result."
+            exit 1
+          fi
