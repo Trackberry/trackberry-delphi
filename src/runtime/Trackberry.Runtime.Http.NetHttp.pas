@@ -27,11 +27,17 @@ uses
   Trackberry.Runtime.Http;
 
 type
+  { System.Net.HttpClient declares THTTPRequest and THTTPResponse too, and Delphi
+    identifiers are case-insensitive: once the implementation uses that unit, the
+    bare names mean its classes. These aliases keep ours reachable there. }
+  TTransportRequest = THttpRequest;
+  TTransportResponse = THttpResponse;
+
   TNetHttpTransport = class(THttpTransport)
   private
     FProxyUrl: string;
   public
-    procedure Execute(Request: THttpRequest; Response: THttpResponse); override;
+    procedure Execute(Request: TTransportRequest; Response: TTransportResponse); override;
     { Explicit proxy ('host:port' or 'http://host:port'), used for every request.
       Empty (default) = the platform's own proxy settings. }
     property ProxyUrl: string read FProxyUrl write FProxyUrl;
@@ -112,7 +118,7 @@ begin
     (Pos('time out', Lower) > 0) or (Pos('12002', Lower) > 0);
 end;
 
-procedure TNetHttpTransport.Execute(Request: THttpRequest; Response: THttpResponse);
+procedure TNetHttpTransport.Execute(Request: TTransportRequest; Response: TTransportResponse);
 var
   Client: THTTPClient;
   Req: IHTTPRequest;
