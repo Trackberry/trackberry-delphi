@@ -33,11 +33,13 @@ boss install github.com/Trackberry/trackberry-delphi
 
 ### Delphinus
 
-In the Delphi IDE, open Delphinus (Tools, Delphinus) and install "Trackberry API client" once the package is listed in its index. `Delphinus.Install.json` copies `src` and adds the three folders to the search and browsing paths of the Win32 and Win64 platforms; there is no design-time package to compile.
+In the Delphi IDE, open Delphinus (Tools, Delphinus) and install "Trackberry API client" (Delphinus finds it through the badge below). `Delphinus.Install.json` copies `src` and adds the three folders to the search and browsing paths of the Win32 and Win64 platforms; there is no design-time package to compile.
+
+[![Delphinus-Support](https://img.shields.io/badge/Delphinus-Support-blue)](https://github.com/Memnarch/Delphinus/wiki/Delphinus-Support)
 
 ### Lazarus
 
-Open `packages/lazarus/trackberry.lpk` in Lazarus (Package, Open Package File) and add the package to your project's requirements, or build it from the command line with `lazbuild packages/lazarus/trackberry.lpk`. It depends on FCL only, not the LCL. Add `trackberry` under Project, Project Inspector, Required Packages, and the three folders are on the unit path through the package.
+Open `packages/lazarus/trackberry.lpk` in Lazarus (Package, Open Package File) and add the package to your project's requirements, or build it from the command line with `lazbuild packages/lazarus/trackberry.lpk`. It depends on FCL only, not the LCL. Add `trackberry` under Project, Project Inspector, Required Packages, and the package's output folder (the compiled units) is on your project's unit path.
 
 ### Compilers and platforms
 

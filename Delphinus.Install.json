@@ -11,14 +11,16 @@
 	"search_pathes":
 	[
 		{
-			"pathes": "src;src\\runtime;src\\generated"
+			"pathes": "src;src\\runtime;src\\generated",
+			"platforms": "Win32;Win64"
 		}
 	],
 
 	"browsing_pathes":
 	[
 		{
-			"pathes": "src;src\\runtime;src\\generated"
+			"pathes": "src;src\\runtime;src\\generated",
+			"platforms": "Win32;Win64"
 		}
 	]
 }
