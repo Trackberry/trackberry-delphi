@@ -39,7 +39,7 @@ type
 implementation
 
 uses
-  Trackberry.Runtime.Types, Trackberry.Runtime.Json;
+  Trackberry.Runtime.Types;
 
 const
   WINHTTP_ACCESS_TYPE_DEFAULT_PROXY = 0;
@@ -304,6 +304,7 @@ begin
     WinHttpQueryHeaders(Req, WINHTTP_QUERY_RAW_HEADERS_CRLF, nil, nil, Size, nil);
     if (GetLastError = ERROR_INSUFFICIENT_BUFFER_CODE) and (Size > 0) then
     begin
+      Buf := nil;
       SetLength(Buf, Size div SizeOf(WideChar) + 1);
       FillChar(Buf[0], Length(Buf) * SizeOf(WideChar), 0);
       if WinHttpQueryHeaders(Req, WINHTTP_QUERY_RAW_HEADERS_CRLF, nil, @Buf[0], Size, nil) then
