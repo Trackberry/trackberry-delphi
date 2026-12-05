@@ -1,22 +1,31 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Types;
+unit Trackberry.Runtime.Types;
 
-{ Shared helpers: scalar array types, ISO 8601 and invariant float formatting. }
+{ Shared helpers: ISO 8601 dates, invariant text conversion of scalars (query and
+  path values), invariant float formatting. }
 
 interface
 
 uses
+{$IFDEF FPC}
   SysUtils;
+{$ELSE}
+  System.SysUtils;
+{$ENDIF}
 
 type
-  TInt64Array = array of Int64;
-  TDoubleArray = array of Double;
-  TBooleanArray = array of Boolean;
-  { Arrays of strings in generated code. A dynamic array of UnicodeString, not a
-    TStringList: under Free Pascal TStringList stores AnsiString and loses every
-    character outside the ANSI code page. }
-  TStringArray = array of string;
+  { What Exception.Create takes and Exception.Message returns: the compiler's
+    default string, which is AnsiString in the RTL of Free Pascal 3.2.2 (also in
+    Delphi mode) and UnicodeString in Delphi. }
+  TExceptionText = {$IFDEF FPC}AnsiString{$ELSE}string{$ENDIF};
+
+{ Convert between string and the exception message type, explicitly, so neither
+  compiler reports an implicit conversion. Use ErrorText for the argument of an
+  exception constructor and ErrorMessage to read E.Message. Characters outside the
+  ANSI code page do not survive the conversion under Free Pascal. }
+function ErrorText(const S: string): TExceptionText;
+function ErrorMessage(E: Exception): string;
 
 { Parses an ISO 8601 / RFC 3339 date or date-time into a TDateTime in UTC.
   Accepts 'YYYY-MM-DD' (midnight UTC), 'YYYY-MM-DDThh:mm[:ss[.fff...]]' followed
@@ -29,6 +38,25 @@ function TryParseIso8601(const S: string; out Value: TDateTime): Boolean;
 { Formats a UTC TDateTime as 'YYYY-MM-DDThh:mm:ssZ', or with '.fff' when the
   value has a non-zero millisecond part. }
 function FormatIso8601(Value: TDateTime): string;
+
+{ A calendar date ('YYYY-MM-DD', an OpenAPI 'format: date'). TryParseIsoDate accepts
+  exactly that form and nothing else (no time part, no zone) and gives the date at
+  midnight; FormatIsoDate drops the time of day. }
+function TryParseIsoDate(const S: string; out Value: TDate): Boolean;
+function FormatIsoDate(Value: TDate): string;
+
+{ Text of scalar values for paths, queries and headers: invariant, ASCII, no
+  locale. BooleanToText is 'true' or 'false'; DoubleToText is
+  FormatDoubleInvariant; JoinValues joins with Separator ('' for an empty array). }
+function Int64ToText(Value: Int64): string;
+{ Text to integer. FPC's StrToInt64/StrToIntDef/StrToInt take AnsiString even in Delphi mode
+  (a cast to AnsiString on Delphi would be warning W1057), so go through these. }
+function TextToInt64(const S: string): Int64;
+function TextToInt(const S: string): Integer;
+function TextToIntDef(const S: string; Default: Integer): Integer;
+function BooleanToText(Value: Boolean): string;
+function DoubleToText(Value: Double): string;
+function JoinValues(const Values: TArray<string>; const Separator: string): string;
 
 { Invariant float helpers: always '.' as decimal separator, independent of the
   global FormatSettings and of the locale. FormatDoubleInvariant gives the
@@ -47,17 +75,31 @@ function UtcNow: TDateTime;
 implementation
 
 uses
+{$IFDEF FPC}
 {$IFDEF MSWINDOWS}
   Windows,
 {$ENDIF}
-{$IFDEF FPC}
-  DateUtils,
+  DateUtils, Math;
+{$ELSE}
+{$IFDEF MSWINDOWS}
+  Winapi.Windows,
 {$ENDIF}
-  Math;
+  System.Math, System.DateUtils;
+{$ENDIF}
+
+function ErrorText(const S: string): TExceptionText;
+begin
+  Result := TExceptionText(S);
+end;
+
+function ErrorMessage(E: Exception): string;
+begin
+  Result := string(E.Message);
+end;
 
 function InvariantFormatSettings: TFormatSettings;
 begin
-  FillChar(Result, SizeOf(Result), 0);
+  Result := Default(TFormatSettings);
   Result.DecimalSeparator := '.';
   Result.ThousandSeparator := ',';
   Result.DateSeparator := '-';
@@ -126,28 +168,31 @@ end;
 function CFormatExp(Value: Double; Digits: Integer): AnsiString;
 var
   Fmt: AnsiString;
-  Buf: array[0..127] of AnsiChar;
+  Buf: AnsiString;
   N, I: Integer;
   OldMask: TFPUExceptionMask;
 begin
-  Fmt := AnsiString('%.' + IntToStr(Digits) + 'e');
-  FillChar(Buf, SizeOf(Buf), 0);
+  Fmt := AnsiString('%.' + Int64ToText(Digits) + 'e');
+  Buf := '';
+  SetLength(Buf, 128);
+  for I := 1 to 128 do
+    Buf[I] := #0;
   OldMask := SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide,
     exOverflow, exUnderflow, exPrecision]);
   try
 {$IFDEF MSWINDOWS}
-    N := c_sprintf(@Buf[0], PAnsiChar(Fmt), PInt64(@Value)^);
+    N := c_sprintf(PAnsiChar(Buf), PAnsiChar(Fmt), PInt64(@Value)^);
 {$ELSE}
-    N := c_snprintf(@Buf[0], SizeOf(Buf), PAnsiChar(Fmt), Value);
+    N := c_snprintf(PAnsiChar(Buf), 128, PAnsiChar(Fmt), Value);
 {$ENDIF}
   finally
     SetExceptionMask(OldMask);
   end;
   if N < 0 then
     N := 0;
-  if N > SizeOf(Buf) - 1 then
-    N := SizeOf(Buf) - 1;
-  SetString(Result, PAnsiChar(@Buf[0]), N);
+  if N > 127 then
+    N := 127;
+  SetString(Result, PAnsiChar(Buf), N);
   for I := 1 to Length(Result) do
     if Result[I] = ',' then
       Result[I] := '.';
@@ -171,9 +216,9 @@ var
       if Length(Dg) > 1 then
         Result := Result + '.' + Copy(Dg, 2, MaxInt);
       if Ex < 0 then
-        Result := Result + 'E-' + IntToStr(-Ex)
+        Result := Result + 'E-' + Int64ToText(-Ex)
       else
-        Result := Result + 'E+' + IntToStr(Ex);
+        Result := Result + 'E+' + Int64ToText(Ex);
     end
     else if Ex >= 0 then
     begin
@@ -228,7 +273,7 @@ begin
   for I := 1 to K - 1 do
     if Raw[I] <> '.' then
       Digits := Digits + Char(Raw[I]);
-  Exp10 := StrToInt(string(Copy(Raw, K + 1, MaxInt)));
+  Exp10 := TextToInt(string(Copy(Raw, K + 1, MaxInt)));
   while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
     Delete(Digits, Length(Digits), 1);
   Result := Build(Digits, Exp10);
@@ -289,6 +334,7 @@ begin
   Result := False;
   if not IsJsonNumberText(S) then
     Exit;
+  A := '';
   SetLength(A, Length(S));
   for I := 1 to Length(S) do
     A[I] := AnsiChar(Ord(S[I]));
@@ -300,15 +346,15 @@ end;
 function StrToDoubleInvariant(const S: string): Double;
 begin
   if not TryStrToDoubleInvariant(S, Result) then
-    raise EConvertError.Create('Invalid number: ' + S);
+    raise EConvertError.Create(ErrorText('Invalid number: ' + S));
 end;
 
 function UtcNow: TDateTime;
 {$IFDEF MSWINDOWS}
 var
-  ST: Windows.TSystemTime; // not SysUtils.TSystemTime (FPC has its own)
+  ST: {$IFDEF FPC}Windows.TSystemTime{$ELSE}Winapi.Windows.TSystemTime{$ENDIF}; // not SysUtils.TSystemTime (FPC has its own)
 begin
-  Windows.GetSystemTime(ST);
+  {$IFDEF FPC}Windows.GetSystemTime(ST){$ELSE}Winapi.Windows.GetSystemTime(ST){$ENDIF};
   Result := EncodeDate(ST.wYear, ST.wMonth, ST.wDay) +
     EncodeTime(ST.wHour, ST.wMinute, ST.wSecond, ST.wMilliseconds);
 end;
@@ -319,7 +365,7 @@ begin
 end;
 {$ELSE}
 begin
-  Result := Now;
+  Result := TTimeZone.Local.ToUniversalTime(Now);
 end;
 {$ENDIF}
 {$ENDIF}
@@ -445,7 +491,15 @@ end;
 function ParseIso8601(const S: string): TDateTime;
 begin
   if not TryParseIso8601(S, Result) then
-    raise EConvertError.Create('Invalid ISO 8601 date/time: ' + S);
+    raise EConvertError.Create(ErrorText('Invalid ISO 8601 date/time: ' + S));
+end;
+
+{ Value as decimal digits, zero padded to Width. }
+function PadDigits(Value, Width: Integer): string;
+begin
+  Result := Int64ToText(Value);
+  while Length(Result) < Width do
+    Result := '0' + Result;
 end;
 
 function FormatIso8601(Value: TDateTime): string;
@@ -454,10 +508,86 @@ var
 begin
   DecodeDate(Value, Y, Mo, D);
   DecodeTime(Value, H, Mi, Sec, Ms);
-  Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d', [Y, Mo, D, H, Mi, Sec]);
+  Result := PadDigits(Y, 4) + '-' + PadDigits(Mo, 2) + '-' + PadDigits(D, 2) + 'T' +
+    PadDigits(H, 2) + ':' + PadDigits(Mi, 2) + ':' + PadDigits(Sec, 2);
   if Ms <> 0 then
-    Result := Result + Format('.%.3d', [Ms]);
+    Result := Result + '.' + PadDigits(Ms, 3);
   Result := Result + 'Z';
+end;
+
+function TryParseIsoDate(const S: string; out Value: TDate): Boolean;
+var
+  Parsed: TDateTime;
+  I: Integer;
+begin
+  Value := 0;
+  Result := False;
+  if Length(S) <> 10 then
+    Exit;
+  for I := 1 to 10 do
+    if (I = 5) or (I = 8) then
+    begin
+      if S[I] <> '-' then
+        Exit;
+    end
+    else if (S[I] < '0') or (S[I] > '9') then
+      Exit;
+  Result := TryParseIso8601(S, Parsed);
+  Value := Trunc(Parsed);
+end;
+
+function FormatIsoDate(Value: TDate): string;
+var
+  Y, Mo, D: Word;
+begin
+  DecodeDate(Value, Y, Mo, D);
+  Result := PadDigits(Y, 4) + '-' + PadDigits(Mo, 2) + '-' + PadDigits(D, 2);
+end;
+
+function TextToInt64(const S: string): Int64;
+begin
+  Result := StrToInt64({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF});
+end;
+
+function TextToInt(const S: string): Integer;
+begin
+  Result := StrToInt({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF});
+end;
+
+function TextToIntDef(const S: string; Default: Integer): Integer;
+begin
+  Result := StrToIntDef({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF}, Default);
+end;
+
+function Int64ToText(Value: Int64): string;
+begin
+  Result := string(IntToStr(Value));
+end;
+
+function BooleanToText(Value: Boolean): string;
+begin
+  if Value then
+    Result := 'true'
+  else
+    Result := 'false';
+end;
+
+function DoubleToText(Value: Double): string;
+begin
+  Result := FormatDoubleInvariant(Value);
+end;
+
+function JoinValues(const Values: TArray<string>; const Separator: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to Length(Values) - 1 do
+  begin
+    if I > 0 then
+      Result := Result + Separator;
+    Result := Result + Values[I];
+  end;
 end;
 
 end.

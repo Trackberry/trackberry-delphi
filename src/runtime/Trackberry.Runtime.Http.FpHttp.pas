@@ -1,6 +1,6 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Http.FpHttp;
+unit Trackberry.Runtime.Http.FpHttp;
 
 { Free Pascal transport on top of fphttpclient. HTTPS goes through OpenSSL
   (3.x or 1.1, loaded at run time).
@@ -17,7 +17,7 @@ unit OpenApi.Http.FpHttp;
   Windows: there FPC's own names apply, see README). }
 
 {$IFNDEF FPC}
-  {$MESSAGE ERROR 'OpenApi.Http.FpHttp is for Free Pascal only'}
+  {$MESSAGE ERROR 'Trackberry.Runtime.Http.FpHttp is for Free Pascal only'}
 {$ENDIF}
 
 { Same condition as FPC 3.2.2's openssl.pas uses for DLLVersions (not Windows, not OS/2). }
@@ -26,7 +26,7 @@ unit OpenApi.Http.FpHttp;
 interface
 
 uses
-  SysUtils, Classes, ssockets, OpenApi.Http;
+  SysUtils, Classes, ssockets, Trackberry.Runtime.Http;
 
 type
   TFpHttpTransport = class(THttpTransport)
@@ -54,7 +54,7 @@ implementation
 
 uses
   fphttpclient, sslsockets, opensslsockets, openssl, fpopenssl, ctypes, dynlibs,
-  OpenApi.Json;
+  Trackberry.Runtime.Types, Trackberry.Runtime.Json;
 
 { fphttpclient works with AnsiString; carry exact UTF-8 bytes through it so the
   result does not depend on the system code page. }
@@ -63,6 +63,7 @@ var
   B: TBytes;
 begin
   B := StringToUtf8Bytes(S);
+  Result := '';
   SetLength(Result, Length(B));
   if Length(B) > 0 then
     Move(B[0], Result[1], Length(B));
@@ -72,6 +73,7 @@ function FromWire(const S: AnsiString): string;
 var
   B: TBytes;
 begin
+  B := nil;
   SetLength(B, Length(S));
   if Length(S) > 0 then
     Move(S[1], B[0], Length(S));
@@ -103,7 +105,7 @@ begin
       Exit;
     // DLLVersions is tried in order ('' = libssl.so / libssl.dylib first); put .3 right
     // after '', dropping the last (0.9.1) entry to keep the fixed array size.
-    if DLLVersions[2] <> AnsiString('.3') then
+    if string(DLLVersions[2]) <> '.3' then
     begin
       for I := 1 to 19 do
         Old[I] := DLLVersions[I];
@@ -112,6 +114,7 @@ begin
       DLLVersions[2] := AnsiString('.3');
     end;
 {$IFDEF DARWIN}
+    Dirs := nil;
     SetLength(Dirs, 7);
     Dirs[0] := OpenSslLibDir;
     Dirs[1] := '/opt/homebrew/opt/openssl@3/lib';
@@ -195,7 +198,7 @@ var
   I: Integer;
   HasColon: Boolean;
 begin
-  Result := Host <> '';
+  Result := Length(Host) > 0;
   HasColon := Pos(':', Host) > 0;
   for I := 1 to Length(Host) do
     if HasColon then
@@ -234,7 +237,7 @@ begin
     R := SSL.VerifyResult;
     if R <> 0 then
     begin
-      Detail := 'certificate verify failed (code ' + IntToStr(R) + ')';
+      Detail := 'certificate verify failed (code ' + Int64ToText(R) + ')';
       F := TVerifyErrorString(GetProcAddress(SSLUtilHandle, 'X509_verify_cert_error_string'));
       if Assigned(F) then
       begin
@@ -244,7 +247,7 @@ begin
       end;
     end;
   end;
-  if (Detail = '') and (SSLLastErrorString <> '') then
+  if (Detail = '') and (Length(SSLLastErrorString) > 0) then
     Detail := string(SSLLastErrorString);
   if Detail <> '' then
     Result := Result + ': ' + Detail;
@@ -289,15 +292,15 @@ begin
   if (Ctx = nil) or (Param = nil) then
     FailTls('TLS setup failed: no verification parameters');
   // trust store
-  if (FCaFile <> '') or (FCaPath <> '') then
+  if (Length(FCaFile) > 0) or (Length(FCaPath) > 0) then
   begin
     // OpenSSL 3 rejects an empty string for either argument: pass nil for the one not set
     // (PAnsiChar('') is a non-nil pointer to a NUL in FPC)
     FileArg := nil;
     PathArg := nil;
-    if FCaFile <> '' then
+    if Length(FCaFile) > 0 then
       FileArg := PAnsiChar(FCaFile);
-    if FCaPath <> '' then
+    if Length(FCaPath) > 0 then
       PathArg := PAnsiChar(FCaPath);
     if LoadLoc(Ctx, FileArg, PathArg) <> 1 then
       FailTls('TLS setup failed: cannot load the CA certificates from CaFile/CaPath');
@@ -339,6 +342,8 @@ end;
 
 { ---- transport ---- }
 
+{ The event type fixes this signature; Sender is of no use here. }
+{$PUSH}{$HINTS OFF}
 procedure TFpHttpTransport.GetHandler(Sender: TObject; const UseSSL: Boolean;
   out AHandler: TSocketHandler);
 var
@@ -357,6 +362,7 @@ begin
   H.VerifyPeerCert := not FInsecureSkipVerify;
   AHandler := H;
 end;
+{$POP}
 
 procedure TFpHttpTransport.Execute(Request: THttpRequest; Response: THttpResponse);
 var
@@ -405,9 +411,9 @@ begin
         raise;
       on E: Exception do
       begin
-        Msg := E.Message;
+        Msg := ErrorMessage(E);
         LowMsg := LowerCase(Msg);
-        raise EHttpTransportError.CreateTransport(E.ClassName + ': ' + Msg,
+        raise EHttpTransportError.CreateTransport(string(E.ClassName) + ': ' + Msg,
           (Pos('timed out', LowMsg) > 0) or (Pos('timeout', LowMsg) > 0));
       end;
     end;

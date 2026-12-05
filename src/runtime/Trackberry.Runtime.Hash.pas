@@ -1,13 +1,18 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Hash;
+unit Trackberry.Runtime.Hash;
 
 { SHA-256, HMAC-SHA256, Base64 and random UUIDs in plain Pascal. }
 
 interface
 
 uses
-  SysUtils, Classes;
+{$IFDEF FPC}
+  SysUtils, Classes,
+{$ELSE}
+  System.SysUtils, System.Classes,
+{$ENDIF}
+  Trackberry.Runtime.Types;
 
 function Sha256(const Data: TBytes): TBytes;
 function HmacSha256(const Key, Data: TBytes): TBytes;
@@ -91,6 +96,7 @@ begin
   H[4] := $510e527f; H[5] := $9b05688c; H[6] := $1f83d9ab; H[7] := $5be0cd19;
   Len := Length(Data);
   PadLen := ((Len + 8) div 64 + 1) * 64;
+  Padded := nil;
   SetLength(Padded, PadLen);
   if Len > 0 then
     Move(Data[0], Padded[0], Len);
@@ -104,6 +110,7 @@ begin
     Sha256Block(H, Padded, I);
     Inc(I, 64);
   end;
+  Result := nil;
   SetLength(Result, 32);
   for I := 0 to 7 do
   begin
@@ -123,6 +130,8 @@ begin
     K := Sha256(Key)
   else
     K := Key;
+  Inner := nil;
+  Outer := nil;
   SetLength(Inner, 64 + Length(Data));
   SetLength(Outer, 64 + 32);
   for I := 0 to 63 do
@@ -154,6 +163,7 @@ var
   V: Cardinal;
 begin
   Len := Length(Data);
+  Result := '';
   SetLength(Result, ((Len + 2) div 3) * 4);
   N := 0;
   I := 0;
@@ -205,6 +215,7 @@ begin
     if S[L] = '=' then Inc(Pad);
     if (L > 1) and (S[L - 1] = '=') then Inc(Pad);
   end;
+  Result := nil;
   SetLength(Result, (L div 4) * 3 - Pad);
   N := 0;
   I := 1;
@@ -219,7 +230,7 @@ begin
       begin
         D := B64Value(S[I + Q]);
         if D < 0 then
-          raise EConvertError.Create('Invalid Base64 character at position ' + IntToStr(I + Q));
+          raise EConvertError.Create(ErrorText('Invalid Base64 character at position ' + Int64ToText(I + Q)));
       end;
       V := (V shl 6) or Cardinal(D);
     end;
@@ -270,11 +281,13 @@ end;
 
 function NewUuidV4: string;
 const
-  Hex = '0123456789abcdef';
+  Hex: string = '0123456789abcdef';
 var
-  B: array[0..15] of Byte;
+  B: TBytes;
   I: Integer;
 begin
+  B := nil;
+  SetLength(B, 16);
   FillRandom(B);
   B[6] := (B[6] and $0F) or $40;
   B[8] := (B[8] and $3F) or $80;

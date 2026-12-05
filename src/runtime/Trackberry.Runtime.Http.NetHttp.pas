@@ -1,0 +1,168 @@
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+{$Q-}{$R-}
+unit Trackberry.Runtime.Http.NetHttp;
+
+{ Delphi transport on top of System.Net.HttpClient (THTTPClient): TLS through the
+  operating system on Windows, macOS, iOS, Android and Linux, so FireMonkey apps
+  work without OpenSSL. Same contract as the WinHTTP transport: no exception for an
+  HTTP status code, EHttpTransportError for connection, DNS, TLS and timeout
+  failures, redirects are not followed, the request body is sent in one piece and the
+  response body is read completely into memory.
+
+  Delphi only. Written against the System.Net.HttpClient of Delphi 10 Seattle; the
+  connect and response timeouts need THTTPClient.ConnectionTimeout and
+  ResponseTimeout, which this unit uses from Delphi 10.2 Tokyo on (CompilerVersion
+  32): on older versions TimeoutMs is ignored and the platform default applies. }
+
+{$IFDEF FPC}
+  {$MESSAGE ERROR 'Trackberry.Runtime.Http.NetHttp is for Delphi only'}
+{$ENDIF}
+
+interface
+
+uses
+  System.SysUtils, System.Classes,
+  Trackberry.Runtime.Http;
+
+type
+  TNetHttpTransport = class(THttpTransport)
+  private
+    FProxyUrl: string;
+  public
+    procedure Execute(Request: THttpRequest; Response: THttpResponse); override;
+    { Explicit proxy ('host:port' or 'http://host:port'), used for every request.
+      Empty (default) = the platform's own proxy settings. }
+    property ProxyUrl: string read FProxyUrl write FProxyUrl;
+  end;
+
+implementation
+
+uses
+  System.Net.URLClient, System.Net.HttpClient,
+  Trackberry.Runtime.Types;
+
+{ Splits 'host:port' (after an optional http:// or https://) into host and port. }
+procedure SplitProxy(const Url: string; out Host: string; out Port: Integer);
+var
+  Rest: string;
+  P: Integer;
+begin
+  Rest := Url;
+  if Copy(Rest, 1, 7) = 'http://' then
+    Rest := Copy(Rest, 8, MaxInt)
+  else if Copy(Rest, 1, 8) = 'https://' then
+    Rest := Copy(Rest, 9, MaxInt);
+  P := Pos('/', Rest);
+  if P > 0 then
+    Rest := Copy(Rest, 1, P - 1);
+  Port := 8080;
+  P := Pos(':', Rest);
+  if P > 0 then
+  begin
+    Port := TextToIntDef(Copy(Rest, P + 1, MaxInt), Port);
+    Rest := Copy(Rest, 1, P - 1);
+  end;
+  Host := Rest;
+end;
+
+{ One header per distinct name; repeated names are joined with ", " (as the WinHTTP
+  transport does). }
+function RequestHeaders(Source: THttpHeaders): TNetHeaders;
+var
+  I, J, Count: Integer;
+  Name, Combined: string;
+  Seen: Boolean;
+  Written: TArray<string>;
+begin
+  Result := nil;
+  Written := nil;
+  Count := 0;
+  for I := 0 to Source.Count - 1 do
+  begin
+    Name := AsciiLowerCase(Source.Names(I));
+    Seen := False;
+    for J := 0 to Count - 1 do
+      if Written[J] = Name then
+        Seen := True;
+    if Seen then
+      Continue;
+    SetLength(Written, Count + 1);
+    Written[Count] := Name;
+    Combined := Source.Values(I);
+    for J := I + 1 to Source.Count - 1 do
+      if AsciiLowerCase(Source.Names(J)) = Name then
+        Combined := Combined + ', ' + Source.Values(J);
+    SetLength(Result, Count + 1);
+    Result[Count] := TNameValuePair.Create(Source.Names(I), Combined);
+    Inc(Count);
+  end;
+end;
+
+function LooksLikeTimeout(const Msg: string): Boolean;
+var
+  Lower: string;
+begin
+  Lower := LowerCase(Msg);
+  Result := (Pos('timed out', Lower) > 0) or (Pos('timeout', Lower) > 0) or
+    (Pos('time out', Lower) > 0);
+end;
+
+procedure TNetHttpTransport.Execute(Request: THttpRequest; Response: THttpResponse);
+var
+  Client: THTTPClient;
+  Req: IHTTPRequest;
+  Resp: IHTTPResponse;
+  Source: TBytesStream;
+  Sink: TBytesStream;
+  Headers: TNetHeaders;
+  Pair: TNameValuePair;
+  ProxyHost: string;
+  ProxyPort: Integer;
+begin
+  Source := nil;
+  Sink := TBytesStream.Create;
+  try
+    Client := THTTPClient.Create;
+    try
+      Client.HandleRedirects := False;
+{$IF CompilerVersion >= 32}
+      if Request.TimeoutMs > 0 then
+      begin
+        Client.ConnectionTimeout := Request.TimeoutMs;
+        Client.ResponseTimeout := Request.TimeoutMs;
+      end;
+{$IFEND}
+      if FProxyUrl <> '' then
+      begin
+        SplitProxy(FProxyUrl, ProxyHost, ProxyPort);
+        Client.ProxySettings := TProxySettings.Create(ProxyHost, ProxyPort);
+      end;
+      try
+        Req := Client.GetRequest(UpperCase(Request.Method), Request.Url);
+        if Length(Request.Body) > 0 then
+        begin
+          Source := TBytesStream.Create(Request.Body);
+          Req.SourceStream := Source;
+        end;
+        Headers := RequestHeaders(Request.Headers);
+        Resp := Client.Execute(Req, Sink, Headers);
+      except
+        on E: ENetURLException do
+          raise EHttpTransportError.CreateTransport(ErrorMessage(E), LooksLikeTimeout(E.Message));
+      end;
+      Response.StatusCode := Resp.StatusCode;
+      Response.Headers.Clear;
+      for Pair in Resp.Headers do
+        if Pair.Name <> '' then
+          Response.Headers.Add(Pair.Name, Pair.Value);
+      Response.Body := Copy(Sink.Bytes, 0, Sink.Size);
+    finally
+      Client.Free;
+    end;
+  finally
+    Source.Free;
+    Sink.Free;
+  end;
+end;
+
+end.
