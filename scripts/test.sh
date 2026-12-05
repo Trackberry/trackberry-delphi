@@ -18,7 +18,7 @@ FPC="${FPC:-$(command -v fpc || echo /opt/homebrew/bin/fpc)}"
 # non-ASCII literal is read differently there. Write characters as #$00E9 etc.
 # (The generated units and the vendored runtime are checked by their own generator and tests.)
 TAB="$(printf '\t\r')"
-BAD="$(LC_ALL=C grep -l "[^ -~$TAB]" src/*.pas tests/*.pas tests/*.dpr examples/*.dpr examples/VclDemo/* tools/DelphiCheck/* 2> /dev/null || true)"
+BAD="$(LC_ALL=C grep -l "[^ -~$TAB]" src/*.pas tests/*.pas tests/*.dpr examples/*.dpr examples/VclDemo/*.pas examples/VclDemo/*.dpr examples/VclDemo/*.dfm examples/VclDemo/*.dproj tools/DelphiCheck/*.dpr tools/DelphiCheck/*.dproj packages/delphi/*.dpk packages/delphi/*.dproj 2> /dev/null || true)"
 if [ -n "$BAD" ]; then
   echo "Non-ASCII bytes found (use #\$XXXX character codes instead):" >&2
   echo "$BAD" >&2
@@ -34,6 +34,7 @@ if ! "$FPC" -B $FLAGS -O1 -gh -Futests -FEbuild tests/TrackberryTests.dpr > buil
   exit 1
 fi
 scripts/check-fpc-output.sh build/compile.log || { echo "the test suite must compile without warnings or hints" >&2; exit 1; }
+# No -B here: the units were just compiled, with the same flags, by the -B test build above.
 if ! "$FPC" $FLAGS -FEbuild/example examples/ErpPolling.dpr > build/example.log 2>&1; then
   cat build/example.log >&2
   echo "the example failed to compile" >&2

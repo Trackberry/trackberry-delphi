@@ -34,7 +34,11 @@ package TrackberryClient;
 {$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'Trackberry API client'}
+{$IF CompilerVersion >= 34}
 {$LIBSUFFIX AUTO}
+{$ELSE}
+{$LIBSUFFIX '_pre104'}
+{$IFEND}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
 

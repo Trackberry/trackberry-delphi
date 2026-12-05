@@ -1334,6 +1334,11 @@ begin
         Page.Free;
       end;
       CheckEqualStr('/shipments?archived=any', Fake.Seen[0].Path, 'enum query value');
+      // the unknown member is left out of the query
+      Fake.Reply(200, '{"object":"list","data":[],"has_more":false}');
+      Params.Archived := lsaUnknown;
+      Client.Shipments.ListShipments(Params).Free;
+      CheckEqualStr('/shipments', Fake.Seen[1].Path, 'unknown enum is omitted');
     finally
       Params.Free;
       Client.Free;

@@ -9,6 +9,7 @@
 # specialization, which we cannot fix.
 set -eu
 log="$1"
+[ -f "$log" ] || { echo "check-fpc-output: no such log file: $log" >&2; exit 1; }
 bad="$(grep -E '(Warning|Hint|Error|Fatal):' "$log" | grep -v 'reading config file' || true)"
 if [ -n "$bad" ]; then
   echo "Compiler warnings or hints (the build must be clean):" >&2

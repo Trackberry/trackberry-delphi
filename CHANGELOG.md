@@ -6,7 +6,7 @@ Each entry names the API version the release pins; a release that moves the pin 
 
 API version `2026-10-01`.
 
-- First version: the models and API classes generated from the API's OpenAPI document with openapi-pascal (commit `c5e707f`), and `TTrackberryClient` on top with the token, the pinned `Trackberry-Version`, retries, automatic idempotency keys, `ETrackberryError` and its subclasses, `TTrackberryPager` for paged lists, `TTrackberryWebhook.Verify` and `IsSandbox`.
+- First version: the models and API classes generated from the API's OpenAPI document with openapi-pascal (the commit in `openapi-pascal.version`), and `TTrackberryClient` on top with the token, the pinned `Trackberry-Version`, retries, automatic idempotency keys, `ETrackberryError` and its subclasses, `TTrackberryPager` for paged lists, `TTrackberryWebhook.Verify` and `IsSandbox`.
 - Baseline: Delphi 10 Seattle and later, Free Pascal 3.2.2. Tested with Free Pascal 3.2.2 on Linux and Windows in CI (no compiler warning or hint allowed) and with Delphi 13 Community Edition on Windows before a release.
 - Typed models: lists of objects are `TObjectList<T>` (owned by their parent), string enums are enumerated types with an unknown member plus a `<Property>Text` that keeps unlisted values, and dates are `TDateTime`/`TDate` with `<Property>Text` and `<Property>IsValid`.
 - One generated unit per section of the API reference (`Trackberry.Api.Shipments`, ...); the runtime units are `Trackberry.Runtime.*`.
