@@ -1,0 +1,17 @@
+# Free Pascal / Delphi build output
+*.o
+*.ppu
+*.a
+*.compiled
+*.dcu
+*.exe
+*.res
+*.local
+*.identcache
+__history/
+__recovery/
+lib/
+bin/out/
+build/
+.DS_Store
+node_modules/
