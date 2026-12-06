@@ -15,7 +15,7 @@ unit Trackberry.Runtime.Http.NetHttp;
   31): on Seattle TimeoutMs is ignored and the platform default applies.
   IsTimeout of EHttpTransportError is best effort here: THTTPClient has no
   timeout exception class, so it is set when the message says "timed out" or
-  "timeout", or carries the Windows error code 12002 (ERROR_WINHTTP_TIMEOUT). }
+  "timeout", or carries "(12002)", the Windows error code ERROR_WINHTTP_TIMEOUT. }
 
 {$IFDEF FPC}
   {$MESSAGE ERROR 'Trackberry.Runtime.Http.NetHttp is for Delphi only'}
@@ -29,7 +29,8 @@ uses
 type
   { System.Net.HttpClient declares THTTPRequest and THTTPResponse too, and Delphi
     identifiers are case-insensitive: once the implementation uses that unit, the
-    bare names mean its classes. These aliases keep ours reachable there. }
+    bare names mean its classes. These aliases keep ours reachable there; a unit of
+    yours that uses both Trackberry.Runtime.Http and System.Net.HttpClient can use them too. }
   TTransportRequest = THttpRequest;
   TTransportResponse = THttpResponse;
 
@@ -115,7 +116,7 @@ var
 begin
   Lower := LowerCase(Msg);
   Result := (Pos('timed out', Lower) > 0) or (Pos('timeout', Lower) > 0) or
-    (Pos('time out', Lower) > 0) or (Pos('12002', Lower) > 0);
+    (Pos('time out', Lower) > 0) or (Pos('(12002)', Lower) > 0);
 end;
 
 procedure TNetHttpTransport.Execute(Request: TTransportRequest; Response: TTransportResponse);

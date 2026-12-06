@@ -13,3 +13,5 @@ bin/* text eol=lf
 *.dproj text eol=crlf
 *.groupproj text eol=crlf
 *.dfm text eol=crlf
+*.res binary
+*.ico binary

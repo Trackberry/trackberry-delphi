@@ -5,5 +5,5 @@
 	"license_file": "LICENSE",
 	"platforms": "Win32;Win64",
 	"compiler_min": 30,
-	"package_compiler_min": 30
+	"package_compiler_min": 34
 }
