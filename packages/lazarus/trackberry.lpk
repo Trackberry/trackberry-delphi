@@ -21,7 +21,7 @@
     <Description Value="The official Trackberry API client for Free Pascal (and Delphi 10 Seattle and later): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification. FCL only, no LCL."/>
     <License Value="MIT"/>
     <Version Major="0" Minor="1" Release="0"/>
-    <Files Count="32">
+    <Files Count="33">
       <Item1>
         <Filename Value="../../src/Trackberry.Client.pas"/>
         <UnitName Value="Trackberry.Client"/>
@@ -152,6 +152,10 @@
         <Filename Value="../../src/generated/Trackberry.Models.pas"/>
         <UnitName Value="Trackberry.Models"/>
       </Item32>
+      <Item33>
+        <Filename Value="../../src/Trackberry.ErpSync.pas"/>
+        <UnitName Value="Trackberry.ErpSync"/>
+      </Item33>
     </Files>
     <RequiredPkgs Count="1">
       <Item1>

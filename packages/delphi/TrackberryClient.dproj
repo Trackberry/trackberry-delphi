@@ -108,6 +108,7 @@
         </DelphiCompile>
         <DCCReference Include="..\..\src\Trackberry.Client.pas"/>
         <DCCReference Include="..\..\src\Trackberry.Webhooks.pas"/>
+        <DCCReference Include="..\..\src\Trackberry.ErpSync.pas"/>
         <DCCReference Include="..\..\src\runtime\Trackberry.Runtime.Client.pas"/>
         <DCCReference Include="..\..\src\runtime\Trackberry.Runtime.Hash.pas"/>
         <DCCReference Include="..\..\src\runtime\Trackberry.Runtime.Http.NetHttp.pas"/>

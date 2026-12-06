@@ -44,6 +44,7 @@ requires
 contains
   Trackberry.Client in '..\..\src\Trackberry.Client.pas',
   Trackberry.Webhooks in '..\..\src\Trackberry.Webhooks.pas',
+  Trackberry.ErpSync in '..\..\src\Trackberry.ErpSync.pas',
   Trackberry.Runtime.Client in '..\..\src\runtime\Trackberry.Runtime.Client.pas',
   Trackberry.Runtime.Hash in '..\..\src\runtime\Trackberry.Runtime.Hash.pas',
   Trackberry.Runtime.Http.NetHttp in '..\..\src\runtime\Trackberry.Runtime.Http.NetHttp.pas',

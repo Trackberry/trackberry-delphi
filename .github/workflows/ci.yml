@@ -108,7 +108,7 @@ jobs:
         run: |
           lazbuild packages/lazarus/trackberry.lpk
           # lazbuild exits 0 even when the package lists no files, so check the units were built.
-          for unit in trackberry.client trackberry.webhooks trackberry.api.shipments trackberry.api.webhooks trackberry.models trackberry.runtime.client trackberry.runtime.http trackberry.runtime.http.winhttp trackberry.runtime.json trackberry.runtime.types; do
+          for unit in trackberry.client trackberry.webhooks trackberry.erpsync trackberry.api.shipments trackberry.api.webhooks trackberry.models trackberry.runtime.client trackberry.runtime.http trackberry.runtime.http.winhttp trackberry.runtime.json trackberry.runtime.types; do
             if ! find packages/lazarus/lib -iname "$unit.ppu" | grep -q .; then
               echo "::error::lazbuild did not compile $unit"
               exit 1
