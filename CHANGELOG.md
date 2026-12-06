@@ -2,7 +2,7 @@
 
 Each entry names the API version the release pins; a release that moves the pin to a new API version says "breaking" at the top.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-06)
 
 API version `2026-10-01`.
 
