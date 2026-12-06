@@ -16,3 +16,6 @@ updates:
     groups:
       prism:
         patterns: ["*"]
+      prism-security:
+        applies-to: security-updates
+        patterns: ["*"]
