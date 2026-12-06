@@ -1,19 +1,24 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Http.WinHttp;
+unit Trackberry.Runtime.Http.WinHttp;
 
 { Windows transport on top of winhttp.dll (HTTPS through the operating system,
   no OpenSSL). Redirects are not followed. The request body is sent in one
   piece; the response body is read completely into memory. }
 
 {$IFNDEF MSWINDOWS}
-  {$MESSAGE ERROR 'OpenApi.Http.WinHttp is for Windows only'}
+  {$MESSAGE ERROR 'Trackberry.Runtime.Http.WinHttp is for Windows only'}
 {$ENDIF}
 
 interface
 
 uses
-  Windows, SysUtils, Classes, OpenApi.Http;
+{$IFDEF FPC}
+  Windows, SysUtils, Classes,
+{$ELSE}
+  Winapi.Windows, System.SysUtils, System.Classes,
+{$ENDIF}
+  Trackberry.Runtime.Http;
 
 type
   TWinHttpTransport = class(THttpTransport)
@@ -34,7 +39,7 @@ type
 implementation
 
 uses
-  OpenApi.Json;
+  Trackberry.Runtime.Types;
 
 const
   WINHTTP_ACCESS_TYPE_DEFAULT_PROXY = 0;
@@ -100,7 +105,7 @@ var
 begin
   Code := GetLastError;
   raise EHttpTransportError.CreateTransport(
-    Format('WinHTTP %s failed (error %d)', [What, Code]), Code = ERROR_WINHTTP_TIMEOUT);
+    'WinHTTP ' + What + ' failed (error ' + Int64ToText(Code) + ')', Code = ERROR_WINHTTP_TIMEOUT);
 end;
 
 { Splits an absolute http(s) URL into host, port, path (with query) and scheme. }
@@ -144,7 +149,7 @@ begin
       raise EHttpTransportError.CreateTransport('Invalid URL host: ' + Url, False);
     Host := Copy(HostPort, 2, Q - 2);
     if Copy(HostPort, Q + 1, 1) = ':' then
-      Port := StrToIntDef(Copy(HostPort, Q + 2, MaxInt), Port);
+      Port := TextToIntDef(Copy(HostPort, Q + 2, MaxInt), Port);
   end
   else
   begin
@@ -152,7 +157,7 @@ begin
     if Q > 0 then
     begin
       Host := Copy(HostPort, 1, Q - 1);
-      Port := StrToIntDef(Copy(HostPort, Q + 1, MaxInt), Port);
+      Port := TextToIntDef(Copy(HostPort, Q + 1, MaxInt), Port);
     end
     else
       Host := HostPort;
@@ -299,6 +304,7 @@ begin
     WinHttpQueryHeaders(Req, WINHTTP_QUERY_RAW_HEADERS_CRLF, nil, nil, Size, nil);
     if (GetLastError = ERROR_INSUFFICIENT_BUFFER_CODE) and (Size > 0) then
     begin
+      Buf := nil;
       SetLength(Buf, Size div SizeOf(WideChar) + 1);
       FillChar(Buf[0], Length(Buf) * SizeOf(WideChar), 0);
       if WinHttpQueryHeaders(Req, WINHTTP_QUERY_RAW_HEADERS_CRLF, nil, @Buf[0], Size, nil) then

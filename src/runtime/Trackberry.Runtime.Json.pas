@@ -1,13 +1,18 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Json;
+unit Trackberry.Runtime.Json;
 
 { Small strict JSON (RFC 8259) document model, parser and writer. }
 
 interface
 
 uses
-  SysUtils, Classes, Contnrs, Math, OpenApi.Types;
+{$IFDEF FPC}
+  SysUtils, Classes, Math, Generics.Collections,
+{$ELSE}
+  System.SysUtils, System.Classes, System.Math, System.Generics.Collections,
+{$ENDIF}
+  Trackberry.Runtime.Types;
 
 const
   JsonMaxDepth = 512;
@@ -22,7 +27,7 @@ type
     FKind: TJsonKind;
     FBool: Boolean;
     FText: string;           // string value, or the number as written
-    FChildren: TObjectList;  // array items / object member values
+    FChildren: TObjectList<TJsonNode>;  // array items / object member values
     FNames: array of string; // object member names (parallel to FChildren, may be longer; UnicodeString, not TStringList)
     procedure RequireKind(AKind: TJsonKind; const What: string);
     procedure RequireContainer;
@@ -56,10 +61,21 @@ type
     function Clone: TJsonNode;
   end;
 
-{ TStringArray <-> JSON array of strings. JsonToStringArray gives an empty array for
-  nil or JSON null and raises EJsonError for anything that is not an array of strings. }
-function StringArrayToJson(const A: TStringArray): TJsonNode;
-function JsonToStringArray(Node: TJsonNode): TStringArray;
+{ Arrays of scalars <-> JSON arrays. The JsonTo... functions give an empty array for
+  nil or JSON null and raise EJsonError for anything that is not an array of the
+  right item type. The ...ToJson functions return a new array the caller owns. }
+function StringArrayToJson(const A: TArray<string>): TJsonNode;
+function JsonToStringArray(Node: TJsonNode): TArray<string>;
+function Int64ArrayToJson(const A: TArray<Int64>): TJsonNode;
+function JsonToInt64Array(Node: TJsonNode): TArray<Int64>;
+function DoubleArrayToJson(const A: TArray<Double>): TJsonNode;
+function JsonToDoubleArray(Node: TJsonNode): TArray<Double>;
+function BooleanArrayToJson(const A: TArray<Boolean>): TJsonNode;
+function JsonToBooleanArray(Node: TJsonNode): TArray<Boolean>;
+
+{ True when Name is one of Known (case-sensitive); generated FromJson uses it to
+  find the members a schema does not list. }
+function IsKnownMember(const Name: string; const Known: array of string): Boolean;
 
 function StringToUtf8Bytes(const S: string): TBytes;
 function Utf8BytesToString(const B: TBytes): string;
@@ -72,6 +88,7 @@ function StringToUtf8Bytes(const S: string): TBytes;
 var
   I, N, C, C2, Cp: Integer;
 begin
+  Result := nil;
   SetLength(Result, Length(S) * 3);
   N := 0;
   I := 1;
@@ -132,6 +149,7 @@ var
   Lead: Integer;
   Ok: Boolean;
 begin
+  Result := '';
   Len := Length(B);
   SetLength(Result, Len); // UTF-16 units never exceed the byte count
   N := 0;
@@ -261,7 +279,7 @@ begin
   inherited Create;
   FKind := AKind;
   if AKind in [jkArray, jkObject] then
-    FChildren := TObjectList.Create(True);
+    FChildren := TObjectList<TJsonNode>.Create(True);
 end;
 
 destructor TJsonNode.Destroy;
@@ -273,7 +291,7 @@ end;
 procedure TJsonNode.RequireKind(AKind: TJsonKind; const What: string);
 begin
   if FKind <> AKind then
-    raise EJsonError.Create('JSON value is not ' + What);
+    raise EJsonError.Create(ErrorText('JSON value is not ' + What));
 end;
 
 procedure TJsonNode.RequireContainer;
@@ -301,12 +319,12 @@ begin
   RequireKind(jkNumber, 'a number');
   for I := 1 to Length(FText) do
     if (FText[I] = '.') or (FText[I] = 'e') or (FText[I] = 'E') then
-      raise EJsonError.Create('JSON number is not an integer: ' + FText);
+      raise EJsonError.Create(ErrorText('JSON number is not an integer: ' + FText));
   try
-    Result := StrToInt64(FText);
+    Result := TextToInt64(FText);
   except
     on EConvertError do
-      raise EJsonError.Create('JSON number is out of Int64 range: ' + FText);
+      raise EJsonError.Create(ErrorText('JSON number is out of Int64 range: ' + FText));
   end;
 end;
 
@@ -314,7 +332,7 @@ function TJsonNode.AsDouble: Double;
 begin
   RequireKind(jkNumber, 'a number');
   if not TryStrToDoubleInvariant(FText, Result) then
-    raise EJsonError.Create('JSON number cannot be read as a double: ' + FText);
+    raise EJsonError.Create(ErrorText('JSON number cannot be read as a double: ' + FText));
 end;
 
 function TJsonNode.NumberText: string;
@@ -340,8 +358,8 @@ function TJsonNode.Items(Index: Integer): TJsonNode;
 begin
   RequireContainer;
   if (Index < 0) or (Index >= FChildren.Count) then
-    raise EJsonError.Create('JSON index out of range: ' + IntToStr(Index));
-  Result := TJsonNode(FChildren[Index]);
+    raise EJsonError.Create(ErrorText('JSON index out of range: ' + Int64ToText(Index)));
+  Result := FChildren[Index];
 end;
 
 function TJsonNode.Add(Node: TJsonNode): TJsonNode;
@@ -361,7 +379,7 @@ function TJsonNode.Names(Index: Integer): string;
 begin
   RequireKind(jkObject, 'an object');
   if (Index < 0) or (Index >= FChildren.Count) then
-    raise EJsonError.Create('JSON index out of range: ' + IntToStr(Index));
+    raise EJsonError.Create(ErrorText('JSON index out of range: ' + Int64ToText(Index)));
   Result := FNames[Index];
 end;
 
@@ -375,7 +393,7 @@ begin
   for I := 0 to FChildren.Count - 1 do
     if FNames[I] = Name then
     begin
-      Result := TJsonNode(FChildren[I]);
+      Result := FChildren[I];
       Exit;
     end;
 end;
@@ -425,7 +443,7 @@ end;
 class function TJsonNode.NewInt64(Value: Int64): TJsonNode;
 begin
   Result := TJsonNode.Create(jkNumber);
-  Result.FText := IntToStr(Value);
+  Result.FText := Int64ToText(Value);
 end;
 
 class function TJsonNode.NewDouble(Value: Double): TJsonNode;
@@ -462,14 +480,14 @@ begin
   case FKind of
     jkArray:
       for I := 0 to FChildren.Count - 1 do
-        Result.FChildren.Add(TJsonNode(FChildren[I]).Clone);
+        Result.FChildren.Add(FChildren[I].Clone);
     jkObject:
       for I := 0 to FChildren.Count - 1 do
       begin
         if Length(Result.FNames) = Result.FChildren.Count then
           SetLength(Result.FNames, Result.FChildren.Count * 2 + 4);
         Result.FNames[Result.FChildren.Count] := FNames[I];
-        Result.FChildren.Add(TJsonNode(FChildren[I]).Clone);
+        Result.FChildren.Add(FChildren[I].Clone);
       end;
   end;
 end;
@@ -490,7 +508,7 @@ begin
         for I := 0 to FChildren.Count - 1 do
         begin
           if I > 0 then BufAppendChar(Buf, Len, ',');
-          TJsonNode(FChildren[I]).WriteTo(Buf, Len);
+          FChildren[I].WriteTo(Buf, Len);
         end;
         BufAppendChar(Buf, Len, ']');
       end;
@@ -502,7 +520,7 @@ begin
           if I > 0 then BufAppendChar(Buf, Len, ',');
           BufAppendQuoted(Buf, Len, FNames[I]);
           BufAppendChar(Buf, Len, ':');
-          TJsonNode(FChildren[I]).WriteTo(Buf, Len);
+          FChildren[I].WriteTo(Buf, Len);
         end;
         BufAppendChar(Buf, Len, '}');
       end;
@@ -565,8 +583,8 @@ begin
     end
     else
       Inc(Col);
-  raise EJsonError.Create(Format('JSON parse error at position %d (line %d, column %d): %s',
-    [FPos, Line, Col, Msg]));
+  raise EJsonError.Create(ErrorText('JSON parse error at position ' + Int64ToText(FPos) +
+    ' (line ' + Int64ToText(Line) + ', column ' + Int64ToText(Col) + '): ' + Msg));
 end;
 
 procedure TJsonParser.SkipWhite;
@@ -829,7 +847,7 @@ end;
 function TJsonParser.ParseValue(Depth: Integer): TJsonNode;
 begin
   if Depth > JsonMaxDepth then
-    Fail('maximum nesting depth of ' + IntToStr(JsonMaxDepth) + ' exceeded');
+    Fail('maximum nesting depth of ' + Int64ToText(JsonMaxDepth) + ' exceeded');
   SkipWhite;
   if FPos > FLen then
     Fail('unexpected end of input');
@@ -893,7 +911,7 @@ begin
   end;
 end;
 
-function StringArrayToJson(const A: TStringArray): TJsonNode;
+function StringArrayToJson(const A: TArray<string>): TJsonNode;
 var
   I: Integer;
 begin
@@ -907,22 +925,122 @@ begin
   end;
 end;
 
-function JsonToStringArray(Node: TJsonNode): TStringArray;
+{ The items of an array of one scalar kind, or nil for nil/null. }
+function ScalarArrayNode(Node: TJsonNode; Kind: TJsonKind; const Plural, Singular: string): Boolean;
+var
+  I: Integer;
+begin
+  Result := (Node <> nil) and (Node.Kind <> jkNull);
+  if not Result then
+    Exit;
+  if Node.Kind <> jkArray then
+    raise EJsonError.Create(ErrorText('JSON value is not an array of ' + Plural));
+  for I := 0 to Node.Count - 1 do
+    if Node.Items(I).Kind <> Kind then
+      raise EJsonError.Create(ErrorText('JSON array item ' + Int64ToText(I) + ' is not ' + Singular));
+end;
+
+function JsonToStringArray(Node: TJsonNode): TArray<string>;
 var
   I: Integer;
 begin
   Result := nil;
-  if (Node = nil) or (Node.Kind = jkNull) then
+  if not ScalarArrayNode(Node, jkString, 'strings', 'a string') then
     Exit;
-  if Node.Kind <> jkArray then
-    raise EJsonError.Create('JSON value is not an array of strings');
   SetLength(Result, Node.Count);
   for I := 0 to Node.Count - 1 do
-  begin
-    if Node.Items(I).Kind <> jkString then
-      raise EJsonError.Create('JSON array item ' + IntToStr(I) + ' is not a string');
     Result[I] := Node.Items(I).AsString;
+end;
+
+function Int64ArrayToJson(const A: TArray<Int64>): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  try
+    for I := 0 to Length(A) - 1 do
+      Result.Add(TJsonNode.NewInt64(A[I]));
+  except
+    Result.Free;
+    raise;
   end;
+end;
+
+function JsonToInt64Array(Node: TJsonNode): TArray<Int64>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not ScalarArrayNode(Node, jkNumber, 'numbers', 'a number') then
+    Exit;
+  SetLength(Result, Node.Count);
+  for I := 0 to Node.Count - 1 do
+    Result[I] := Node.Items(I).AsInt64;
+end;
+
+function DoubleArrayToJson(const A: TArray<Double>): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  try
+    for I := 0 to Length(A) - 1 do
+      Result.Add(TJsonNode.NewDouble(A[I]));
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function JsonToDoubleArray(Node: TJsonNode): TArray<Double>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not ScalarArrayNode(Node, jkNumber, 'numbers', 'a number') then
+    Exit;
+  SetLength(Result, Node.Count);
+  for I := 0 to Node.Count - 1 do
+    Result[I] := Node.Items(I).AsDouble;
+end;
+
+function BooleanArrayToJson(const A: TArray<Boolean>): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  try
+    for I := 0 to Length(A) - 1 do
+      Result.Add(TJsonNode.NewBoolean(A[I]));
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function JsonToBooleanArray(Node: TJsonNode): TArray<Boolean>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if not ScalarArrayNode(Node, jkBoolean, 'booleans', 'a boolean') then
+    Exit;
+  SetLength(Result, Node.Count);
+  for I := 0 to Node.Count - 1 do
+    Result[I] := Node.Items(I).AsBoolean;
+end;
+
+function IsKnownMember(const Name: string; const Known: array of string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := Low(Known) to High(Known) do
+    if Known[I] = Name then
+    begin
+      Result := True;
+      Exit;
+    end;
 end;
 
 end.

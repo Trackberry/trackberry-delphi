@@ -1,13 +1,18 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Http;
+unit Trackberry.Runtime.Http;
 
 { HTTP message types and the transport abstraction. }
 
 interface
 
 uses
-  SysUtils, Classes, OpenApi.Json;
+{$IFDEF FPC}
+  SysUtils, Classes,
+{$ELSE}
+  System.SysUtils, System.Classes,
+{$ENDIF}
+  Trackberry.Runtime.Types, Trackberry.Runtime.Json;
 
 type
   { Case-insensitive (ASCII) header names, several values per name allowed,
@@ -72,8 +77,8 @@ type
     procedure Execute(Request: THttpRequest; Response: THttpResponse); virtual; abstract;
   end;
 
-{ WinHTTP on Windows, fphttpclient on Free Pascal elsewhere; the caller owns the
-  result. Raises Exception when the platform has no built-in transport. }
+{ WinHTTP on Windows, fphttpclient on Free Pascal elsewhere, System.Net.HttpClient on
+  Delphi for macOS, iOS, Android and Linux; the caller owns the result. }
 function DefaultTransport: THttpTransport;
 
 { ASCII-only lower-casing (locale independent), used for header names. }
@@ -81,14 +86,16 @@ function AsciiLowerCase(const S: string): string;
 
 implementation
 
-uses
 {$IFDEF MSWINDOWS}
-  OpenApi.Http.WinHttp;
+uses
+  Trackberry.Runtime.Http.WinHttp;
 {$ELSE}
 {$IFDEF FPC}
-  OpenApi.Http.FpHttp;
+uses
+  Trackberry.Runtime.Http.FpHttp;
 {$ELSE}
-  OpenApi.Types;
+uses
+  Trackberry.Runtime.Http.NetHttp;
 {$ENDIF}
 {$ENDIF}
 
@@ -276,7 +283,7 @@ end;
 
 constructor EHttpTransportError.CreateTransport(const Msg: string; AIsTimeout: Boolean);
 begin
-  inherited Create(Msg);
+  inherited Create(ErrorText(Msg));
   IsTimeout := AIsTimeout;
 end;
 
@@ -288,8 +295,7 @@ begin
 {$IFDEF FPC}
   Result := TFpHttpTransport.Create;
 {$ELSE}
-  raise Exception.Create('No built-in HTTP transport for this platform; pass your own THttpTransport');
-  Result := nil;
+  Result := TNetHttpTransport.Create;
 {$ENDIF}
 {$ENDIF}
 end;

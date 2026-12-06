@@ -7,7 +7,9 @@ unit TestSupport;
 interface
 
 uses
-  SysUtils, Contnrs, OpenApi.Json, OpenApi.Http, OpenApi.Client, Trackberry.Client;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF},
+  {$IFDEF FPC}Contnrs{$ELSE}System.Contnrs{$ENDIF}, Trackberry.Runtime.Json,
+  Trackberry.Runtime.Http, Trackberry.Client;
 
 const
   TestToken = 'tb_0000000000000000000000000000000000000000';

@@ -11,13 +11,15 @@ procedure RunClientTests;
 implementation
 
 uses
-  SysUtils, OpenApi.Json, OpenApi.Http, OpenApi.Client, Trackberry.Models, Trackberry.Api,
-  Trackberry.Client, TestHarness, TestSupport, OpenApi.Types;
+  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Runtime.Http,
+  Trackberry.Runtime.Client, Trackberry.Models, Trackberry.Api.Documents,
+  Trackberry.Api.EmailsAndClaimPacks, Trackberry.Api.ErpSandbox, Trackberry.Api.Organization,
+  Trackberry.Api.ShipmentActions, Trackberry.Api.Shipments, Trackberry.Client, TestHarness,
+  TestSupport, Trackberry.Runtime.Types;
 
 const
   OrgJson = '{"object":"organization","id":"org_1","sandbox":false}';
   SandboxOrgJson = '{"object":"organization","id":"org_2","sandbox":true}';
-  EmptyList = '{"object":"list","data":[],"has_more":false}';
   InProgressBody = '{"error":{"type":"invalid_request_error","code":"idempotency_key_in_progress","message":"Still running","param":"Idempotency-Key"}}';
 
 type
@@ -40,8 +42,8 @@ end;
 procedure Record_(Target: TCaught; E: Exception);
 begin
   Target.Raised := True;
-  Target.ClassNameText := E.ClassName;
-  Target.Msg := E.Message;
+  Target.ClassNameText := string(E.ClassName);
+  Target.Msg := ErrorMessage(E);
   if E is ETrackberryError then
   begin
     Target.Status := ETrackberryError(E).StatusCode;
@@ -433,7 +435,7 @@ begin
       Client := NewTestClient(Fake);
       try
         Client.Organization.GetOrganization.Free;
-        CheckEqualInt(2, Fake.SeenCount, 'GET retried on ' + IntToStr(Statuses[I]));
+        CheckEqualInt(2, Fake.SeenCount, 'GET retried on ' + Int64ToText(Statuses[I]));
       finally
         Client.Free;
       end;
@@ -935,7 +937,7 @@ begin
       Options := TestOptions(Fake);
       try
         Options.ApiToken := Samples[I];
-        Check(ClientFails(Options), 'token with whitespace or control characters rejected, sample ' + IntToStr(I));
+        Check(ClientFails(Options), 'token with whitespace or control characters rejected, sample ' + Int64ToText(I));
       finally
         Options.Free;
       end;
@@ -949,7 +951,7 @@ begin
         Msg := '';
       except
         on E: EArgumentException do
-          Msg := E.Message;
+          Msg := ErrorMessage(E);
       end;
       Check(Msg <> '', 'raised');
       Check(Pos('secret', Msg) = 0, 'the message does not contain the token');
@@ -1252,7 +1254,7 @@ var
   Fake: TFakeTransport;
   Client: TTestClient;
   Params: TListShipmentsParams;
-  Statuses: OpenApi.Types.TStringArray;
+  Statuses: TArray<string>;
   Page: TListShipmentsResponse;
 begin
   Fake := TFakeTransport.Create;
@@ -1261,6 +1263,7 @@ begin
     Client := NewTestClient(Fake);
     Params := TListShipmentsParams.Create;
     try
+      Statuses := nil;
       SetLength(Statuses, 2);
       Statuses[0] := 'ready';
       Statuses[1] := 'changed_since_export';
@@ -1277,6 +1280,65 @@ begin
       end;
       CheckEqualStr('/shipments?updated_after=2026-12-01T00%3A00%3A00Z&erp_status=ready%2Cchanged_since_export&limit=100',
         Fake.Seen[0].Path, 'query string');
+    finally
+      Params.Free;
+      Client.Free;
+    end;
+  finally
+    Fake.Free;
+  end;
+end;
+
+procedure TestTypedShipment;
+var
+  Fake: TFakeTransport;
+  Client: TTestClient;
+  Params: TListShipmentsParams;
+  Page: TListShipmentsResponse;
+  Shipment: TShipment;
+begin
+  Fake := TFakeTransport.Create;
+  try
+    Fake.Reply(200, '{"object":"list","data":[' +
+      '{"object":"shipment","id":"shp_1","reference":"R-1","status":"in_transit",' +
+      '"eta":"2026-12-20T10:30:00Z"},' +
+      '{"object":"shipment","id":"shp_2","status":"teleporting","eta":"someday"}],' +
+      '"has_more":false}');
+    Client := NewTestClient(Fake);
+    Params := TListShipmentsParams.Create;
+    try
+      // an enum parameter is written as its text, and left out when unknown
+      Params.Archived := lsaAny;
+      Page := Client.Shipments.ListShipments(Params);
+      try
+        CheckEqualInt(2, Page.Data.Count, 'two shipments');
+        Shipment := Page.Data[0];
+        Check(Shipment.Status = ssInTransit, 'enum status');
+        CheckEqualStr('in_transit', Shipment.StatusText, 'enum text');
+        Check(Shipment.EtaIsValid, 'eta is a valid date');
+        CheckEqualStr('2026-12-20T10:30:00Z', FormatIso8601(Shipment.Eta), 'eta as TDateTime (UTC)');
+        // values the SDK does not know: the unknown member, the text kept, the date invalid
+        Shipment := Page.Data[1];
+        Check(Shipment.Status = ssUnknown, 'unlisted status reads as unknown');
+        CheckEqualStr('teleporting', Shipment.StatusText, 'unlisted status text kept');
+        Check(not Shipment.EtaIsValid, 'bad date is not valid');
+        CheckEqualStr('someday', Shipment.EtaText, 'bad date text kept');
+        Check(Page.Data.OwnsObjects, 'the list owns its shipments');
+        // setting the typed value updates the text the API gets
+        Shipment.Status := ssArrived;
+        CheckEqualStr('arrived', Shipment.StatusText, 'enum setter writes the text');
+        Shipment.Eta := EncodeDate(2026, 12, 24) + EncodeTime(8, 0, 0, 0);
+        CheckEqualStr('2026-12-24T08:00:00Z', Shipment.EtaText, 'date setter writes the text');
+        Check(Shipment.EtaIsValid, 'a date set in code is valid');
+      finally
+        Page.Free;
+      end;
+      CheckEqualStr('/shipments?archived=any', Fake.Seen[0].Path, 'enum query value');
+      // the unknown member is left out of the query
+      Fake.Reply(200, '{"object":"list","data":[],"has_more":false}');
+      Params.Archived := lsaUnknown;
+      Client.Shipments.ListShipments(Params).Free;
+      CheckEqualStr('/shipments', Fake.Seen[1].Path, 'unknown enum is omitted');
     finally
       Params.Free;
       Client.Free;
@@ -1343,6 +1405,7 @@ begin
   RunTest('sandbox: IsSandbox is asked once', TestIsSandboxCaches);
   RunTest('sandbox: a failure is not cached', TestIsSandboxErrorIsNotCached);
   RunTest('generated: list query string', TestListQuery);
+  RunTest('generated: enums, dates and owned lists', TestTypedShipment);
 end;
 
 end.

@@ -1,6 +1,6 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 {$Q-}{$R-}
-unit OpenApi.Client;
+unit Trackberry.Runtime.Client;
 
 { Base class for generated API clients: request building, retries with
   full-jitter backoff, error mapping. Plus the query-string builder. }
@@ -8,7 +8,12 @@ unit OpenApi.Client;
 interface
 
 uses
-  SysUtils, Classes, OpenApi.Types, OpenApi.Json, OpenApi.Http;
+{$IFDEF FPC}
+  SysUtils, Classes,
+{$ELSE}
+  System.SysUtils, System.Classes,
+{$ENDIF}
+  Trackberry.Runtime.Types, Trackberry.Runtime.Json, Trackberry.Runtime.Http;
 
 type
   TApiClientOptions = class
@@ -56,16 +61,16 @@ type
 
   TQueryBuilder = class
   private
-    FParts: TStringList;
+    FParts: TArray<string>;  // percent-encoded 'name=value' pairs
+    FCount: Integer;
   public
-    constructor Create;
-    destructor Destroy; override;
     procedure Add(const Name, Value: string);
     procedure AddInt64(const Name: string; Value: Int64);
     procedure AddBoolean(const Name: string; Value: Boolean);
-    procedure AddArray(const Name: string; const Values: TStringArray); overload;
-    procedure AddArray(const Name: string; Values: TStrings); overload;
-    function ToString: {$IFDEF FPC}AnsiString{$ELSE}string{$ENDIF}; override;
+    { Form style with explode=true: one 'name=value' pair per item. }
+    procedure AddArray(const Name: string; const Values: TArray<string>);
+    { '' when nothing was added, else '?a=1&b=2' (pure ASCII). }
+    function ToQueryString: string;
   end;
 
 { Percent-encodes the UTF-8 bytes of S, keeping only RFC 3986 unreserved
@@ -80,14 +85,18 @@ implementation
 
 {$IFDEF MSWINDOWS}
 uses
+{$IFDEF FPC}
   Windows;
+{$ELSE}
+  Winapi.Windows;
+{$ENDIF}
 {$ENDIF}
 
 { ---- encoding ---- }
 
 function EncodePathSegment(const S: string): string;
 const
-  Hex = '0123456789ABCDEF';
+  Hex: string = '0123456789ABCDEF';
 var
   B: TBytes;
   I: Integer;
@@ -129,8 +138,9 @@ var
   AllDigits: Boolean;
   Secs: Int64;
   Target, DatePart, TimePart: TDateTime;
-  Parts: TStringList;
+  Parts: TArray<string>;
   T: string;
+  PartCount: Integer;
 begin
   Result := -1;
   S := Trim(Value);
@@ -145,7 +155,7 @@ begin
     if Length(S) > 12 then
       Secs := 999999999999
     else
-      Secs := StrToInt64(S);
+      Secs := TextToInt64(S);
     Result := Secs * 1000;
     Exit;
   end;
@@ -153,38 +163,45 @@ begin
   P := Pos(',', S);
   if P > 0 then
     S := Trim(Copy(S, P + 1, MaxInt));
-  Parts := TStringList.Create;
-  try
-    Parts.Delimiter := ' ';
-    Parts.StrictDelimiter := True;
-    Parts.DelimitedText := S;
-    for I := Parts.Count - 1 downto 0 do
-      if Parts[I] = '' then
-        Parts.Delete(I);
-    if Parts.Count < 4 then
-      Exit;
-    D := StrToIntDef(Parts[0], -1);
-    Mo := Pos(AsciiLowerCase(Copy(Parts[1], 1, 3)), AsciiLowerCase(Months));
-    if (Mo < 1) or ((Mo - 1) mod 3 <> 0) then
-      Exit;
-    Mo := (Mo - 1) div 3 + 1;
-    Y := StrToIntDef(Parts[2], -1);
-    T := Parts[3];
-    if (Length(T) <> 8) or (T[3] <> ':') or (T[6] <> ':') then
-      Exit;
-    H := StrToIntDef(Copy(T, 1, 2), -1);
-    Mi := StrToIntDef(Copy(T, 4, 2), -1);
-    Sec := StrToIntDef(Copy(T, 7, 2), -1);
-    if (D < 1) or (Y < 1) or (H < 0) or (Mi < 0) or (Sec < 0) then
-      Exit;
-    if not TryEncodeDate(Y, Mo, D, DatePart) then
-      Exit;
-    if not TryEncodeTime(H, Mi, Sec, 0, TimePart) then
-      Exit;
-    Target := DatePart + TimePart;
-  finally
-    Parts.Free;
+  // split on spaces, dropping empty pieces
+  Parts := nil;
+  SetLength(Parts, Length(S));
+  PartCount := 0;
+  P := 1;
+  while P <= Length(S) do
+  begin
+    if S[P] = ' ' then
+      Inc(P)
+    else
+    begin
+      I := P;
+      while (P <= Length(S)) and (S[P] <> ' ') do
+        Inc(P);
+      Parts[PartCount] := Copy(S, I, P - I);
+      Inc(PartCount);
+    end;
   end;
+  if PartCount < 4 then
+    Exit;
+  D := TextToIntDef(Parts[0], -1);
+  Mo := Pos(AsciiLowerCase(Copy(Parts[1], 1, 3)), AsciiLowerCase(Months));
+  if (Mo < 1) or ((Mo - 1) mod 3 <> 0) then
+    Exit;
+  Mo := (Mo - 1) div 3 + 1;
+  Y := TextToIntDef(Parts[2], -1);
+  T := Parts[3];
+  if (Length(T) <> 8) or (T[3] <> ':') or (T[6] <> ':') then
+    Exit;
+  H := TextToIntDef(Copy(T, 1, 2), -1);
+  Mi := TextToIntDef(Copy(T, 4, 2), -1);
+  Sec := TextToIntDef(Copy(T, 7, 2), -1);
+  if (D < 1) or (Y < 1) or (H < 0) or (Mi < 0) or (Sec < 0) then
+    Exit;
+  if not TryEncodeDate(Y, Mo, D, DatePart) then
+    Exit;
+  if not TryEncodeTime(H, Mi, Sec, 0, TimePart) then
+    Exit;
+  Target := DatePart + TimePart;
   if Target <= Now then
     Result := 0
   else
@@ -206,10 +223,10 @@ constructor EApiError.CreateApi(AStatusCode: Integer; const AResponseBody: strin
 var
   Msg: string;
 begin
-  Msg := 'HTTP ' + IntToStr(AStatusCode);
+  Msg := 'HTTP ' + Int64ToText(AStatusCode);
   if AResponseBody <> '' then
     Msg := Msg + ': ' + Copy(AResponseBody, 1, 300);
-  inherited Create(Msg);
+  inherited Create(ErrorText(Msg));
   StatusCode := AStatusCode;
   ResponseBody := AResponseBody;
   RetryAfterMs := ARetryAfterMs;
@@ -242,16 +259,21 @@ begin
   inherited Destroy;
 end;
 
+{ Hook for SDK layers; the base class does nothing with the request. }
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 procedure TApiClientBase.PrepareRequest(Request: THttpRequest);
 begin
-  // hook for SDK layers
 end;
+{$IFDEF FPC}{$POP}{$ENDIF}
 
+{ The default looks at the response only; overrides may look at the request. }
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function TApiClientBase.IsRetryable(Request: THttpRequest; Response: THttpResponse): Boolean;
 begin
   Result := (Response.StatusCode = 429) or (Response.StatusCode = 502) or
     (Response.StatusCode = 503) or (Response.StatusCode = 504);
 end;
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 function TApiClientBase.CanRetryRequest(Request: THttpRequest): Boolean;
 var
@@ -261,20 +283,31 @@ begin
   Result := (M = 'GET') or (M = 'HEAD') or Request.Headers.Has('Idempotency-Key');
 end;
 
+{ The default looks at the response only; overrides may look at the request. }
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function TApiClientBase.CreateError(Request: THttpRequest; Response: THttpResponse): EApiError;
 begin
   Result := EApiError.CreateApi(Response.StatusCode, Response.BodyText, Response.Headers,
     ParseRetryAfterMs(Response.Headers.Value('Retry-After'), UtcNow));
 end;
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 procedure TApiClientBase.Sleep(Ms: Integer);
 begin
   if Ms <= 0 then
     Exit;
 {$IFDEF MSWINDOWS}
+{$IFDEF FPC}
   Windows.Sleep(Ms);
 {$ELSE}
+  Winapi.Windows.Sleep(Ms);
+{$ENDIF}
+{$ELSE}
+{$IFDEF FPC}
   SysUtils.Sleep(Ms);
+{$ELSE}
+  System.SysUtils.Sleep(Ms);
+{$ENDIF}
 {$ENDIF}
 end;
 
@@ -285,7 +318,7 @@ end;
 
 function TApiClientBase.UtcNow: TDateTime;
 begin
-  Result := OpenApi.Types.UtcNow;
+  Result := Trackberry.Runtime.Types.UtcNow;
 end;
 
 function TApiClientBase.BackoffMs(Attempt: Integer): Integer;
@@ -316,7 +349,6 @@ var
   CanRetry, TransportFailed: Boolean;
   I: Integer;
 begin
-  Result := nil;
   Req := THttpRequest.Create;
   try
     Req.Method := UpperCase(Method);
@@ -435,37 +467,25 @@ end;
 
 { ---- TQueryBuilder ---- }
 
-constructor TQueryBuilder.Create;
-begin
-  inherited Create;
-  FParts := TStringList.Create;
-end;
-
-destructor TQueryBuilder.Destroy;
-begin
-  FParts.Free;
-  inherited Destroy;
-end;
-
 procedure TQueryBuilder.Add(const Name, Value: string);
 begin
-  FParts.Add(EncodePathSegment(Name) + '=' + EncodePathSegment(Value));
+  if FCount = Length(FParts) then
+    SetLength(FParts, FCount * 2 + 4);
+  FParts[FCount] := EncodePathSegment(Name) + '=' + EncodePathSegment(Value);
+  Inc(FCount);
 end;
 
 procedure TQueryBuilder.AddInt64(const Name: string; Value: Int64);
 begin
-  Add(Name, IntToStr(Value));
+  Add(Name, Int64ToText(Value));
 end;
 
 procedure TQueryBuilder.AddBoolean(const Name: string; Value: Boolean);
 begin
-  if Value then
-    Add(Name, 'true')
-  else
-    Add(Name, 'false');
+  Add(Name, BooleanToText(Value));
 end;
 
-procedure TQueryBuilder.AddArray(const Name: string; const Values: TStringArray);
+procedure TQueryBuilder.AddArray(const Name: string; const Values: TArray<string>);
 var
   I: Integer;
 begin
@@ -473,36 +493,22 @@ begin
     Add(Name, Values[I]);
 end;
 
-{ TStrings holds AnsiString under Free Pascal: prefer the TStringArray overload for
-  anything that is not plain ANSI text. }
-procedure TQueryBuilder.AddArray(const Name: string; Values: TStrings);
+function TQueryBuilder.ToQueryString: string;
 var
   I: Integer;
 begin
-  if Values = nil then
-    Exit;
-  for I := 0 to Values.Count - 1 do
-    Add(Name, Values[I]);
-end;
-
-function TQueryBuilder.ToString: {$IFDEF FPC}AnsiString{$ELSE}string{$ENDIF};
-var
-  I: Integer;
-  R: string;
-begin
-  if FParts.Count = 0 then
+  if FCount = 0 then
   begin
     Result := '';
     Exit;
   end;
-  R := '?';
-  for I := 0 to FParts.Count - 1 do
+  Result := '?';
+  for I := 0 to FCount - 1 do
   begin
     if I > 0 then
-      R := R + '&';
-    R := R + FParts[I];
+      Result := Result + '&';
+    Result := Result + FParts[I];
   end;
-  Result := R;
 end;
 
 end.

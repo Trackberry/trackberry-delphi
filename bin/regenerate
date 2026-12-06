@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Recurring: regenerates src/generated from openapi/openapi.json and re-vendors src/runtime,
+# Recurring: regenerates src/generated from openapi/openapi.json and re-vendors src/runtime (as Trackberry.Runtime.*),
 # both with the openapi-pascal commit named in openapi-pascal.version. The only way those two
 # folders change: never edit them by hand. CI runs this and fails on any diff.
 #
@@ -30,14 +30,16 @@ else
   git -C "$source_dir" checkout --quiet "$sha"
 fi
 
-# The runtime units, exactly as in the pinned commit.
+# The runtime units, renamed to the Trackberry.Runtime namespace so they cannot clash with another
+# openapi-pascal SDK in the same Delphi project.
+rm -rf "$root/src/runtime"
 mkdir -p "$root/src/runtime"
-rm -f "$root"/src/runtime/*.pas
-cp "$source_dir"/runtime/*.pas "$root/src/runtime/"
+ruby "$source_dir/generator/exe/openapi-pascal" runtime --namespace Trackberry.Runtime --output "$root/src/runtime"
 
-# The generated units. The generator reports operations it skips (multipart uploads) on stderr.
+# The generated units: Trackberry.Models and one Trackberry.Api.<Tag> per tag. The generator reports
+# operations it skips (multipart uploads) on stderr.
 rm -rf "$root/src/generated"
 mkdir -p "$root/src/generated"
-ruby "$source_dir/generator/exe/openapi-pascal" --input "$spec" --output "$root/src/generated" --unit-prefix Trackberry
+ruby "$source_dir/generator/exe/openapi-pascal" --input "$spec" --output "$root/src/generated" --unit-prefix Trackberry --runtime-namespace Trackberry.Runtime
 
 echo "Generated src/generated and vendored src/runtime from openapi/openapi.json with openapi-pascal $sha."

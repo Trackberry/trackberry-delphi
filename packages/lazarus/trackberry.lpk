@@ -18,10 +18,10 @@
         </SyntaxOptions>
       </Parsing>
     </CompilerOptions>
-    <Description Value="The official Trackberry API client for Free Pascal (and Delphi): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification. FCL only, no LCL."/>
+    <Description Value="The official Trackberry API client for Free Pascal (and Delphi 10 Seattle and later): shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification. FCL only, no LCL."/>
     <License Value="MIT"/>
     <Version Major="0" Minor="1" Release="0"/>
-    <Files Count="11">
+    <Files Count="32">
       <Item1>
         <Filename Value="../../src/Trackberry.Client.pas"/>
         <UnitName Value="Trackberry.Client"/>
@@ -31,43 +31,127 @@
         <UnitName Value="Trackberry.Webhooks"/>
       </Item2>
       <Item3>
-        <Filename Value="../../src/runtime/OpenApi.Client.pas"/>
-        <UnitName Value="OpenApi.Client"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Client.pas"/>
+        <UnitName Value="Trackberry.Runtime.Client"/>
       </Item3>
       <Item4>
-        <Filename Value="../../src/runtime/OpenApi.Hash.pas"/>
-        <UnitName Value="OpenApi.Hash"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Hash.pas"/>
+        <UnitName Value="Trackberry.Runtime.Hash"/>
       </Item4>
       <Item5>
-        <Filename Value="../../src/runtime/OpenApi.Http.FpHttp.pas"/>
-        <UnitName Value="OpenApi.Http.FpHttp"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Http.FpHttp.pas"/>
+        <UnitName Value="Trackberry.Runtime.Http.FpHttp"/>
         <AddToUsesPkgSection Value="False"/>
       </Item5>
       <Item6>
-        <Filename Value="../../src/runtime/OpenApi.Http.WinHttp.pas"/>
-        <UnitName Value="OpenApi.Http.WinHttp"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Http.WinHttp.pas"/>
+        <UnitName Value="Trackberry.Runtime.Http.WinHttp"/>
         <AddToUsesPkgSection Value="False"/>
       </Item6>
       <Item7>
-        <Filename Value="../../src/runtime/OpenApi.Http.pas"/>
-        <UnitName Value="OpenApi.Http"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Http.pas"/>
+        <UnitName Value="Trackberry.Runtime.Http"/>
       </Item7>
       <Item8>
-        <Filename Value="../../src/runtime/OpenApi.Json.pas"/>
-        <UnitName Value="OpenApi.Json"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Json.pas"/>
+        <UnitName Value="Trackberry.Runtime.Json"/>
       </Item8>
       <Item9>
-        <Filename Value="../../src/runtime/OpenApi.Types.pas"/>
-        <UnitName Value="OpenApi.Types"/>
+        <Filename Value="../../src/runtime/Trackberry.Runtime.Types.pas"/>
+        <UnitName Value="Trackberry.Runtime.Types"/>
       </Item9>
       <Item10>
-        <Filename Value="../../src/generated/Trackberry.Api.pas"/>
-        <UnitName Value="Trackberry.Api"/>
+        <Filename Value="../../src/generated/Trackberry.Api.AlertsAndChecks.pas"/>
+        <UnitName Value="Trackberry.Api.AlertsAndChecks"/>
       </Item10>
       <Item11>
+        <Filename Value="../../src/generated/Trackberry.Api.Automations.pas"/>
+        <UnitName Value="Trackberry.Api.Automations"/>
+      </Item11>
+      <Item12>
+        <Filename Value="../../src/generated/Trackberry.Api.BiFeeds.pas"/>
+        <UnitName Value="Trackberry.Api.BiFeeds"/>
+      </Item12>
+      <Item13>
+        <Filename Value="../../src/generated/Trackberry.Api.Companies.pas"/>
+        <UnitName Value="Trackberry.Api.Companies"/>
+      </Item13>
+      <Item14>
+        <Filename Value="../../src/generated/Trackberry.Api.CustomerLinks.pas"/>
+        <UnitName Value="Trackberry.Api.CustomerLinks"/>
+      </Item14>
+      <Item15>
+        <Filename Value="../../src/generated/Trackberry.Api.Documents.pas"/>
+        <UnitName Value="Trackberry.Api.Documents"/>
+      </Item15>
+      <Item16>
+        <Filename Value="../../src/generated/Trackberry.Api.Emails.pas"/>
+        <UnitName Value="Trackberry.Api.Emails"/>
+      </Item16>
+      <Item17>
+        <Filename Value="../../src/generated/Trackberry.Api.EmailsAndClaimPacks.pas"/>
+        <UnitName Value="Trackberry.Api.EmailsAndClaimPacks"/>
+      </Item17>
+      <Item18>
+        <Filename Value="../../src/generated/Trackberry.Api.ErpSandbox.pas"/>
+        <UnitName Value="Trackberry.Api.ErpSandbox"/>
+      </Item18>
+      <Item19>
+        <Filename Value="../../src/generated/Trackberry.Api.FreeTime.pas"/>
+        <UnitName Value="Trackberry.Api.FreeTime"/>
+      </Item19>
+      <Item20>
+        <Filename Value="../../src/generated/Trackberry.Api.Labels.pas"/>
+        <UnitName Value="Trackberry.Api.Labels"/>
+      </Item20>
+      <Item21>
+        <Filename Value="../../src/generated/Trackberry.Api.Organization.pas"/>
+        <UnitName Value="Trackberry.Api.Organization"/>
+      </Item21>
+      <Item22>
+        <Filename Value="../../src/generated/Trackberry.Api.PackingLines.pas"/>
+        <UnitName Value="Trackberry.Api.PackingLines"/>
+      </Item22>
+      <Item23>
+        <Filename Value="../../src/generated/Trackberry.Api.PreAllocations.pas"/>
+        <UnitName Value="Trackberry.Api.PreAllocations"/>
+      </Item23>
+      <Item24>
+        <Filename Value="../../src/generated/Trackberry.Api.ProductsAndOrders.pas"/>
+        <UnitName Value="Trackberry.Api.ProductsAndOrders"/>
+      </Item24>
+      <Item25>
+        <Filename Value="../../src/generated/Trackberry.Api.SavedViews.pas"/>
+        <UnitName Value="Trackberry.Api.SavedViews"/>
+      </Item25>
+      <Item26>
+        <Filename Value="../../src/generated/Trackberry.Api.ShipmentActions.pas"/>
+        <UnitName Value="Trackberry.Api.ShipmentActions"/>
+      </Item26>
+      <Item27>
+        <Filename Value="../../src/generated/Trackberry.Api.ShipmentNotes.pas"/>
+        <UnitName Value="Trackberry.Api.ShipmentNotes"/>
+      </Item27>
+      <Item28>
+        <Filename Value="../../src/generated/Trackberry.Api.Shipments.pas"/>
+        <UnitName Value="Trackberry.Api.Shipments"/>
+      </Item28>
+      <Item29>
+        <Filename Value="../../src/generated/Trackberry.Api.Specification.pas"/>
+        <UnitName Value="Trackberry.Api.Specification"/>
+      </Item29>
+      <Item30>
+        <Filename Value="../../src/generated/Trackberry.Api.Warehouse.pas"/>
+        <UnitName Value="Trackberry.Api.Warehouse"/>
+      </Item30>
+      <Item31>
+        <Filename Value="../../src/generated/Trackberry.Api.Webhooks.pas"/>
+        <UnitName Value="Trackberry.Api.Webhooks"/>
+      </Item31>
+      <Item32>
         <Filename Value="../../src/generated/Trackberry.Models.pas"/>
         <UnitName Value="Trackberry.Models"/>
-      </Item11>
+      </Item32>
     </Files>
     <RequiredPkgs Count="1">
       <Item1>
