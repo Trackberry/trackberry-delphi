@@ -52,6 +52,8 @@ jobs:
         uses: gcarreno/setup-lazarus@v3
         with:
           lazarus-version: stable
+          # The installer comes from SourceForge, whose mirrors can stall: cache it.
+          with-cache: true
 
       - name: Show the compiler
         run: fpc -iV

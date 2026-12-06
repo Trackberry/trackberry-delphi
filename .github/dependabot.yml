@@ -1,0 +1,21 @@
+# Monthly, one grouped PR per ecosystem. The Pascal code itself has no package dependencies;
+# prism/ is the mock server the CI smoke tests run against.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /prism
+    schedule:
+      interval: monthly
+    groups:
+      prism:
+        patterns: ["*"]
+      prism-security:
+        applies-to: security-updates
+        patterns: ["*"]
