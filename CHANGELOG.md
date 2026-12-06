@@ -4,7 +4,7 @@ Each entry names the API version the release pins; a release that moves the pin 
 
 ## Unreleased
 
-- `TTrackberryErpSync` (unit `Trackberry.ErpSync`): ERP sync helpers on top of `TTrackberryClient`. `SyncProduct` and `SyncProducts` bring a product in step with an ERP article (looked up by the ERP article and sub-article numbers, else by SKU), `SyncCompany` and `SyncCompanies` do the same for a customer or supplier (looked up by role and ERP code, with aliases added). Each looks the record up, creates it when missing, patches only what differs and reports `esoCreated`, `esoUpdated`, `esoUnchanged` or `esoFailed`; an ambiguous lookup raises `ETrackberryAmbiguousLookupError` and writes nothing. The batch calls continue past a failed item.
+- `TTrackberryErpSync` (unit `Trackberry.ErpSync`): ERP sync helpers on top of `TTrackberryClient`. `SyncProduct` and `SyncProducts` bring a product in step with an ERP article (looked up by the ERP article and sub-article numbers, then by SKU), `SyncCompany` and `SyncCompanies` do the same for a customer or supplier (looked up by role and ERP code, then by code alone to catch a company with another role, with aliases added). Each looks the record up, creates it when missing, patches only what differs (never a company's roles or ERP code) and reports `esoCreated`, `esoUpdated`, `esoUnchanged` or `esoFailed`. Inputs are trimmed. An ambiguous lookup raises `ETrackberryAmbiguousLookupError` and a code that belongs to a company with another role raises `ETrackberryErpConflictError`; neither writes anything. The batch calls record 4xx errors about an item and go on, and abort on 401, 403, 429, 5xx, transport and JSON errors.
 
 ## 0.1.0 (2026-12-06)
 

@@ -11,8 +11,9 @@ procedure RunErpSyncTests;
 implementation
 
 uses
-  {$IFDEF FPC}SysUtils{$ELSE}System.SysUtils{$ENDIF}, Trackberry.Models, Trackberry.Client,
-  Trackberry.ErpSync, Trackberry.Runtime.Types, TestHarness, TestSupport;
+  {$IFDEF FPC}SysUtils, Generics.Collections{$ELSE}System.SysUtils, System.Generics.Collections{$ENDIF},
+  Trackberry.Runtime.Http, Trackberry.Models, Trackberry.Client, Trackberry.ErpSync,
+  Trackberry.Runtime.Types, TestHarness, TestSupport;
 
 const
   EmptyList = '{"object":"list","data":[],"has_more":false}';
@@ -24,10 +25,26 @@ const
     '"unit":"box","erp_article_number":"11049","erp_sub_article_number":"21","produce":"avocado",' +
     '"variety":"Hass","calibre":null,"pack_format":"4 kg","origin_country":"PE","organic":null,' +
     '"discontinued_at":"2026-11-01T00:00:00Z"}';
+  LetterAvocadoJson = '{"object":"product","id":"prd_1","sku":"AVO-4","description":"Hass avocado, 4 kg box","unit":"box","erp_article_number":"AB11049",' +
+    '"erp_sub_article_number":"x21","produce":"avocado","variety":"Hass","calibre":null,' +
+    '"pack_format":"4 kg","origin_country":"PE","organic":null,"discontinued_at":null}';
+  BareAvocadoJson = '{"object":"product","id":"prd_3","sku":"AVO-4","description":"Hass avocado, 4 kg box",' +
+    '"unit":"box","erp_article_number":null,"erp_sub_article_number":null,"produce":null,' +
+    '"variety":null,"calibre":null,"pack_format":null,"origin_country":null,"organic":null,' +
+    '"discontinued_at":null}';
   OtherAvocadoJson = '{"object":"product","id":"prd_2","sku":"AVO-4","erp_article_number":"11049",' +
     '"erp_sub_article_number":"21","discontinued_at":"2026-11-01T00:00:00Z"}';
   AcmeJson = '{"object":"company","id":"cmp_1","name":"Acme Produce","roles":["customer"],"country":"ES",' +
     '"erp_code":"C-1001","aliases":["Acme Produce S.L."]}';
+  AcmeTwoAliasesJson = '{"object":"company","id":"cmp_1","name":"Acme Produce","roles":["customer"],"country":"ES",' +
+    '"erp_code":"C-1001","aliases":["Acme Produce S.L.","Acme"]}';
+  SupplierJson = '{"object":"company","id":"cmp_7","name":"Example Fruit","roles":["supplier"],"erp_code":"C-1001","aliases":[]}';
+  GrowersJson = '{"object":"company","id":"cmp_5","name":"Sample Growers Pe\u00f1a","roles":["customer"],' +
+    '"erp_code":"C-3000","aliases":[]}';
+  OtherCodeJson = '{"object":"company","id":"cmp_3","name":"Acme Produce","roles":["customer"],"country":"ES",' +
+    '"erp_code":"C-2000","erp_codes":[{"code":"C-2000"},{"code":"C-1001"}],"aliases":[]}';
+  UnauthorizedBody = '{"error":{"type":"authentication_error","code":"invalid_token","message":"Bad token","param":null}}';
+  ServerErrorBody = '{"error":{"type":"api_error","code":"internal_error","message":"Down","param":null}}';
   ProductExistsBody = '{"error":{"type":"invalid_request_error","code":"product_exists","message":"A product with this SKU exists (prd_9)","param":"sku"}}';
   CompanyExistsBody = '{"error":{"type":"invalid_request_error","code":"company_exists","message":"A company with this name exists (cmp_9)","param":"name"}}';
   BadRequestBody = '{"error":{"type":"invalid_request_error","code":"invalid_parameter","message":"produce names no produce","param":"produce"}}';
@@ -99,6 +116,7 @@ begin
   Item := AvocadoItem;
   try
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(201, AvocadoJson);
     R := Rig.Sync.SyncProduct(Item);
     try
@@ -106,17 +124,18 @@ begin
       Check(R.Item = Item, 'the result points back at the item');
       CheckEqualStr('11049/21', R.Key, 'key');
       CheckEqualStr('prd_1', R.Product.Id, 'product returned');
-      CheckEqualInt(2, Rig.Fake.SeenCount, 'a lookup and a create');
+      CheckEqualInt(3, Rig.Fake.SeenCount, 'a lookup by the pair, one by the SKU, and a create');
       CheckEqualStr('GET', Rig.Fake.Seen[0].Method, 'lookup method');
       CheckEqualStr('/products?erp_article_number=11049&erp_sub_article_number=21&limit=2',
         Rig.Fake.Seen[0].Path, 'lookup by the ERP pair, no status filter');
-      CheckEqualStr('POST', Rig.Fake.Seen[1].Method, 'create method');
-      CheckEqualStr('/products', Rig.Fake.Seen[1].Path, 'create path');
+      CheckEqualStr('/products?sku=AVO-4&limit=2', Rig.Fake.Seen[1].Path, 'the SKU is looked up before a create');
+      CheckEqualStr('POST', Rig.Fake.Seen[2].Method, 'create method');
+      CheckEqualStr('/products', Rig.Fake.Seen[2].Path, 'create path');
       CheckEqualStr('{"sku":"AVO-4","description":"Hass avocado, 4 kg box","unit":"box",' +
         '"erp_article_number":"11049","erp_sub_article_number":"21","produce":"avocado",' +
         '"variety":"Hass","calibre":null,"pack_format":"4 kg","origin_country":"PE","organic":null}',
-        Rig.Fake.Seen[1].Body, 'all five attributes and organic are sent, nulls included');
-      Check(Rig.Fake.Seen[1].Headers.Has('Idempotency-Key'), 'the create goes through the client: idempotency key');
+        Rig.Fake.Seen[2].Body, 'all five attributes and organic are sent, nulls included');
+      Check(Rig.Fake.Seen[2].Headers.Has('Idempotency-Key'), 'the create goes through the client: idempotency key');
     finally
       R.Free;
     end;
@@ -199,10 +218,11 @@ begin
   Item := AvocadoItem;
   try
     // case aside is not a difference: ERP numbers, produce and origin country
-    Item.ErpArticleNumber := '11049';
+    Item.ErpArticleNumber := 'ab11049';
+    Item.ErpSubArticleNumber := 'X21';
     Item.Produce := 'Avocado';
     Item.OriginCountry := 'pe';
-    Rig.Fake.Reply(200, ListOf(AvocadoJson));
+    Rig.Fake.Reply(200, ListOf(LetterAvocadoJson));
     R := Rig.Sync.SyncProduct(Item);
     try
       Check(R.Outcome = esoUnchanged, 'unchanged');
@@ -306,7 +326,7 @@ begin
     try
       Check(R.Outcome = esoUnchanged, 'unchanged');
       Check(R.Product = nil, 'no product');
-      CheckEqualInt(1, Rig.Fake.SeenCount, 'only the lookup: nothing is created');
+      CheckEqualInt(2, Rig.Fake.SeenCount, 'only the two lookups: nothing is created');
     finally
       R.Free;
     end;
@@ -414,7 +434,7 @@ begin
   Rig := TRig.Create;
   Item := AvocadoItem;
   try
-    Item.Sku := '';
+    Item.Sku := ' ';
     Rig.Fake.Reply(200, EmptyList);
     Results := Rig.Sync.SyncProducts([Item]);
     try
@@ -483,14 +503,15 @@ begin
   Item := AvocadoItem;
   try
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(400, ProductExistsBody);
     Rig.Fake.Reply(200, ListOf(AvocadoJson));
     R := Rig.Sync.SyncProduct(Item);
     try
-      Check(R.Outcome = esoUnchanged, 'the product that landed is found and in step');
+      Check(R.Outcome = esoUnchanged, 'the product that exists is found and in step');
       CheckEqualStr('prd_1', R.Product.Id, 'product');
-      CheckEqualInt(3, Rig.Fake.SeenCount, 'lookup, create, lookup again');
-      CheckEqualStr('GET', Rig.Fake.Seen[2].Method, 'second lookup');
+      CheckEqualInt(4, Rig.Fake.SeenCount, 'pair, sku, create, sku again');
+      CheckEqualStr('/products?sku=AVO-4&limit=2', Rig.Fake.Seen[3].Path, 'product_exists looks the SKU up');
     finally
       R.Free;
     end;
@@ -510,13 +531,14 @@ begin
   Item := AvocadoItem;
   try
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(400, ProductExistsBody);
     Rig.Fake.Reply(200, EmptyList);
     Results := Rig.Sync.SyncProducts([Item]);
     try
       Check(Results[0].Outcome = esoFailed, 'failed');
       CheckEqualStr('product_exists', Results[0].ErrorCode, 'with the original error');
-      CheckEqualInt(3, Rig.Fake.SeenCount, 'one more lookup, no retry of the create');
+      CheckEqualInt(4, Rig.Fake.SeenCount, 'one more lookup, no retry of the create');
     finally
       Results.Free;
     end;
@@ -535,6 +557,7 @@ begin
   Rig := TRig.Create;
   Item := AvocadoItem;
   try
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(400, BadRequestBody);
     Code := '';
@@ -567,19 +590,21 @@ begin
     Item.Aliases[1] := 'Acme Produce S.L.';
     Item.Aliases[2] := 'acme-produce sl';    // the same alias as the one before
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(201, '{"object":"company","id":"cmp_1","name":"Acme Produce","roles":["customer"],"country":"ES","erp_code":"C-1001","aliases":[]}');
     Rig.Fake.Reply(200, AcmeJson);
     R := Rig.Sync.SyncCompany(Item);
     try
       Check(R.Outcome = esoCreated, 'created');
       CheckEqualStr('C-1001', R.Key, 'key');
-      CheckEqualInt(3, Rig.Fake.SeenCount, 'lookup, create, one alias');
+      CheckEqualInt(4, Rig.Fake.SeenCount, 'role lookup, code lookup, create, one alias');
       CheckEqualStr('/companies?role=customer&erp_code=C-1001&limit=2', Rig.Fake.Seen[0].Path, 'lookup query');
-      CheckEqualStr('POST', Rig.Fake.Seen[1].Method, 'create');
+      CheckEqualStr('/companies?erp_code=C-1001&limit=2', Rig.Fake.Seen[1].Path, 'code-only lookup before a create');
+      CheckEqualStr('POST', Rig.Fake.Seen[2].Method, 'create');
       CheckEqualStr('{"name":"Acme Produce","roles":["customer"],"country":"ES","erp_code":"C-1001"}',
-        Rig.Fake.Seen[1].Body, 'create body');
-      CheckEqualStr('/companies/cmp_1/aliases', Rig.Fake.Seen[2].Path, 'alias path');
-      CheckEqualStr('{"name":"Acme Produce S.L."}', Rig.Fake.Seen[2].Body, 'alias body');
+        Rig.Fake.Seen[2].Body, 'create body');
+      CheckEqualStr('/companies/cmp_1/aliases', Rig.Fake.Seen[3].Path, 'alias path');
+      CheckEqualStr('{"name":"Acme Produce S.L."}', Rig.Fake.Seen[3].Body, 'alias body');
       CheckEqualInt(1, Length(R.Company.Aliases), 'the company from the last write is returned');
     finally
       R.Free;
@@ -601,12 +626,13 @@ begin
   try
     Item.Role := ercSupplier;
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(201, AcmeJson);
     R := Rig.Sync.SyncCompany(Item);
     try
       CheckEqualStr('/companies?role=supplier&erp_code=C-1001&limit=2', Rig.Fake.Seen[0].Path, 'lookup role');
       CheckEqualStr('{"name":"Acme Produce","roles":["supplier"],"country":"ES","erp_code":"C-1001"}',
-        Rig.Fake.Seen[1].Body, 'create body');
+        Rig.Fake.Seen[2].Body, 'create body');
     finally
       R.Free;
     end;
@@ -646,7 +672,36 @@ begin
   end;
 end;
 
-procedure TestCompanyErpCodeCaseAndNewAlias;
+procedure TestCompanyNewAliasCounts;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  R: TErpCompanySyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    SetLength(Item.Aliases, 2);
+    Item.Aliases[0] := 'Acme';
+    Item.Aliases[1] := '   ';   // blank aliases are dropped
+    Rig.Fake.Reply(200, ListOf(AcmeJson));
+    Rig.Fake.Reply(200, AcmeTwoAliasesJson);
+    R := Rig.Sync.SyncCompany(Item);
+    try
+      Check(R.Outcome = esoUpdated, 'an alias that was added counts');
+      CheckEqualInt(2, Rig.Fake.SeenCount, 'lookup and one alias, no patch');
+      CheckEqualStr('{"name":"Acme"}', Rig.Fake.Seen[1].Body, 'alias added');
+      CheckEqualInt(2, Length(R.Company.Aliases), 'the company from the last write');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyErpCodeCaseOnlyIsUnchanged;
 var
   Rig: TRig;
   Item: TErpCompany;
@@ -656,22 +711,392 @@ begin
   Item := AcmeItem;
   try
     Item.ErpCode := 'c-1001';
-    SetLength(Item.Aliases, 1);
-    Item.Aliases[0] := 'Acme';
     Rig.Fake.Reply(200, ListOf(AcmeJson));
-    Rig.Fake.Reply(200, AcmeJson);
-    Rig.Fake.Reply(200, AcmeJson);
     R := Rig.Sync.SyncCompany(Item);
     try
-      Check(R.Outcome = esoUpdated, 'updated');
-      CheckEqualInt(3, Rig.Fake.SeenCount, 'lookup, patch, alias');
-      CheckEqualStr('{"erp_code":"c-1001"}', Rig.Fake.Seen[1].Body, 'the code is patched when its case differs');
-      CheckEqualStr('{"name":"Acme"}', Rig.Fake.Seen[2].Body, 'alias added');
+      Check(R.Outcome = esoUnchanged, 'a code that differs in case only changes nothing');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no patch');
     finally
       R.Free;
     end;
   finally
     Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyAliasNotGrownIsUnchanged;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  R: TErpCompanySyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    SetLength(Item.Aliases, 1);
+    Item.Aliases[0] := 'Acme Produce Sociedad Limitada';   // the API folds it into S.L.
+    Rig.Fake.Reply(200, ListOf(AcmeJson));
+    Rig.Fake.Reply(200, AcmeJson);
+    R := Rig.Sync.SyncCompany(Item);
+    try
+      CheckEqualInt(2, Rig.Fake.SeenCount, 'the alias was sent');
+      Check(R.Outcome = esoUnchanged, 'but the aliases did not grow, so nothing changed');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyAliasNonAsciiCase;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  R: TErpCompanySyncResult;
+begin
+  Rig := TRig.Create;
+  Item := TErpCompany.Create;
+  try
+    Item.ErpCode := 'C-3000';
+    Item.Name := 'Sample Growers Pe'#$00F1'a';
+    SetLength(Item.Aliases, 1);
+    Item.Aliases[0] := 'SAMPLE GROWERS PE'#$00D1'A';
+    Rig.Fake.Reply(200, ListOf(GrowersJson));
+    R := Rig.Sync.SyncCompany(Item);
+    try
+      Check(R.Outcome = esoUnchanged, 'the same name in another case is not a new alias');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no alias POST');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestNormalizeAlias;
+begin
+  CheckEqualStr('acmeproducesl', NormalizeAlias(' ACME Produce, S.L. '), 'ascii');
+  CheckEqualStr(NormalizeAlias('Pe'#$00F1'a-9'), NormalizeAlias('PE'#$00D1'A 9'), 'non-ASCII case');
+  CheckEqualStr('', NormalizeAlias(' .-/ '), 'only punctuation');
+end;
+
+procedure TestCompanyCodeOnlyFallbackConflict;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  Results: TErpCompanySyncResults;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, ListOf(SupplierJson));
+    Results := Rig.Sync.SyncCompanies([Item]);
+    try
+      Check(Results[0].Outcome = esoFailed, 'failed');
+      Check(Results[0].Error is ETrackberryErpConflictError, 'conflict error');
+      CheckEqualStr('cmp_7', ETrackberryErpConflictError(Results[0].Error).CompanyId, 'names the company');
+      CheckEqualInt(2, Rig.Fake.SeenCount, 'role lookup, then code lookup, no write');
+      CheckEqualStr('/companies?erp_code=C-1001&limit=2', Rig.Fake.Seen[1].Path, 'code-only lookup');
+    finally
+      Results.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyNonDefaultCodeMatch;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  R: TErpCompanySyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    Rig.Fake.Reply(200, ListOf(OtherCodeJson));
+    R := Rig.Sync.SyncCompany(Item);
+    try
+      Check(R.Outcome = esoUnchanged, 'a company found by another of its codes is left alone');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no erp_code patch');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyAliasFailureAfterUpdate;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  Results: TErpCompanySyncResults;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    Item.Name := 'Acme Produce Iberia';
+    SetLength(Item.Aliases, 1);
+    Item.Aliases[0] := 'Acme';
+    Rig.Fake.Reply(200, ListOf(AcmeJson));
+    Rig.Fake.Reply(200, '{"object":"company","id":"cmp_1","name":"Acme Produce Iberia","aliases":[]}');
+    Rig.Fake.Reply(400, BadRequestBody);
+    Results := Rig.Sync.SyncCompanies([Item]);
+    try
+      Check(Results[0].Outcome = esoFailed, 'failed');
+      Check(Results[0].Company <> nil, 'the updated company is carried');
+      CheckEqualStr('Acme Produce Iberia', Results[0].Company.Name, 'as updated');
+    finally
+      Results.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestProductSkuFallbackPatch;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  R: TErpProductSyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  try
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, ListOf(BareAvocadoJson));
+    Rig.Fake.Reply(200, AvocadoJson);
+    R := Rig.Sync.SyncProduct(Item);
+    try
+      Check(R.Outcome = esoUpdated, 'updated');
+      CheckEqualInt(3, Rig.Fake.SeenCount, 'pair, sku, patch');
+      CheckEqualStr('/products/prd_3', Rig.Fake.Seen[2].Path, 'the product found by SKU is patched');
+      CheckEqualStr('{"erp_article_number":"11049","erp_sub_article_number":"21","produce":"avocado",' +
+        '"variety":"Hass","calibre":null,"pack_format":"4 kg","origin_country":"PE","organic":null}',
+        Rig.Fake.Seen[2].Body, 'the numbers go with all five attributes and organic');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestProductTrimmed;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  R: TErpProductSyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  try
+    Item.Sku := '  AVO-4 ';
+    Item.ErpArticleNumber := ' 11049 ';
+    Item.ErpSubArticleNumber := #9'21';
+    Item.Description := '   ';
+    Item.Produce := ' avocado ';
+    Rig.Fake.Reply(200, ListOf(AvocadoJson));
+    R := Rig.Sync.SyncProduct(Item);
+    try
+      Check(R.Outcome = esoUnchanged, 'padding is not a difference');
+      CheckEqualStr('11049/21', R.Key, 'trimmed key');
+      CheckEqualStr('/products?erp_article_number=11049&erp_sub_article_number=21&limit=2',
+        Rig.Fake.Seen[0].Path, 'trimmed lookup');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no write');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestProductPatchFailureCarriesProduct;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  Results: TErpProductSyncResults;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  try
+    Item.Variety := 'Fuerte';
+    Rig.Fake.Reply(200, ListOf(AvocadoJson));
+    Rig.Fake.Reply(400, BadRequestBody);
+    Results := Rig.Sync.SyncProducts([Item]);
+    try
+      Check(Results[0].Outcome = esoFailed, 'failed');
+      Check(Results[0].Product <> nil, 'the product that was found is carried');
+      CheckEqualStr('prd_1', Results[0].Product.Id, 'its id');
+    finally
+      Results.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestBatchAbortsOnAuthenticationError;
+var
+  Rig: TRig;
+  A, B: TErpProduct;
+  Results: TErpProductSyncResults;
+  Raised: Boolean;
+begin
+  Rig := TRig.Create;
+  A := TErpProduct.Create;
+  B := TErpProduct.Create;
+  try
+    A.Sku := 'A-1';
+    B.Sku := 'B-2';
+    Rig.Fake.Reply(401, UnauthorizedBody);
+    Raised := False;
+    Results := nil;
+    try
+      Results := Rig.Sync.SyncProducts([A, B]);
+    except
+      on ETrackberryAuthenticationError do
+        Raised := True;
+    end;
+    Results.Free;
+    Check(Raised, 'a 401 aborts the batch');
+    CheckEqualInt(1, Rig.Fake.SeenCount, 'the second item is not tried');
+  finally
+    A.Free;
+    B.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestBatchAbortsOnServerError;
+var
+  Rig: TRig;
+  A: TErpProduct;
+  Results: TErpProductSyncResults;
+  Raised: Boolean;
+begin
+  Rig := TRig.Create;
+  A := TErpProduct.Create;
+  try
+    A.Sku := 'A-1';
+    Rig.Fake.Reply(500, ServerErrorBody);
+    Raised := False;
+    Results := nil;
+    try
+      Results := Rig.Sync.SyncProducts([A, A]);
+    except
+      on ETrackberryError do
+        Raised := True;
+    end;
+    Results.Free;
+    Check(Raised, 'a 5xx aborts the batch');
+    CheckEqualInt(1, Rig.Fake.SeenCount, 'the second item is not tried');
+  finally
+    A.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestBatchAbortsOnTransportError;
+var
+  Rig: TRig;
+  A: TErpCompany;
+  Results: TErpCompanySyncResults;
+  Raised: Boolean;
+begin
+  Rig := TRig.Create;
+  A := AcmeItem;
+  try
+    Rig.Fake.Fail;
+    Raised := False;
+    Results := nil;
+    try
+      Results := Rig.Sync.SyncCompanies([A, A]);
+    except
+      on EHttpTransportError do
+        Raised := True;
+    end;
+    Results.Free;
+    Check(Raised, 'a transport failure aborts the batch');
+  finally
+    A.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestBatchNilItemAborts;
+var
+  Rig: TRig;
+  Results: TErpProductSyncResults;
+  Raised: Boolean;
+begin
+  Rig := TRig.Create;
+  try
+    Raised := False;
+    Results := nil;
+    try
+      Results := Rig.Sync.SyncProducts([nil]);
+    except
+      on EArgumentException do
+        Raised := True;
+    end;
+    Results.Free;
+    Check(Raised, 'a nil item is a programming error');
+  finally
+    Rig.Free;
+  end;
+end;
+
+procedure TestListOverloads;
+var
+  Rig: TRig;
+  Products: TObjectList<TErpProduct>;
+  Companies: TObjectList<TErpCompany>;
+  PR: TErpProductSyncResults;
+  CR: TErpCompanySyncResults;
+begin
+  Rig := TRig.Create;
+  Products := TObjectList<TErpProduct>.Create(True);
+  Companies := TObjectList<TErpCompany>.Create(True);
+  try
+    Products.Add(AvocadoItem);
+    Products.Add(AvocadoItem);
+    Rig.Fake.Reply(200, ListOf(AvocadoJson));
+    PR := Rig.Sync.SyncProducts(Products);
+    try
+      CheckEqualInt(2, PR.Count, 'one result per item');
+      Check(PR[0].Item = Products[0], 'the first maps back');
+      Check(PR[1].Item = Products[1], 'the second maps back');
+      Check(PR[1].Outcome = esoUnchanged, 'processed');
+    finally
+      PR.Free;
+    end;
+    Companies.Add(AcmeItem);
+    Rig.Fake.Reply(200, ListOf(AcmeJson));
+    CR := Rig.Sync.SyncCompanies(Companies);
+    try
+      CheckEqualInt(1, CR.Count, 'one result');
+      Check(CR[0].Outcome = esoUnchanged, 'processed');
+    finally
+      CR.Free;
+    end;
+  finally
+    Products.Free;
+    Companies.Free;
     Rig.Free;
   end;
 end;
@@ -764,12 +1189,13 @@ begin
   Item := AcmeItem;
   try
     Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(400, CompanyExistsBody);
     Rig.Fake.Reply(200, ListOf(AcmeJson));
     R := Rig.Sync.SyncCompany(Item);
     try
       Check(R.Outcome = esoUnchanged, 'found on the second lookup and in step');
-      CheckEqualInt(3, Rig.Fake.SeenCount, 'lookup, create, lookup');
+      CheckEqualInt(4, Rig.Fake.SeenCount, 'two lookups, create, lookup');
     finally
       R.Free;
     end;
@@ -790,6 +1216,7 @@ begin
   try
     SetLength(Item.Aliases, 1);
     Item.Aliases[0] := 'Acme';
+    Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(200, EmptyList);
     Rig.Fake.Reply(201, AcmeJson);
     Rig.Fake.Reply(400, BadRequestBody);
@@ -829,7 +1256,22 @@ begin
   RunTest('erp sync: company created with role and aliases', TestCompanyCreatedWithAliases);
   RunTest('erp sync: supplier role', TestCompanySupplierRole);
   RunTest('erp sync: company updated', TestCompanyUpdated);
-  RunTest('erp sync: company erp code case and new alias', TestCompanyErpCodeCaseAndNewAlias);
+  RunTest('erp sync: a new alias counts as a change', TestCompanyNewAliasCounts);
+  RunTest('erp sync: erp code case only is unchanged', TestCompanyErpCodeCaseOnlyIsUnchanged);
+  RunTest('erp sync: an alias that did not grow is unchanged', TestCompanyAliasNotGrownIsUnchanged);
+  RunTest('erp sync: non-ASCII alias case', TestCompanyAliasNonAsciiCase);
+  RunTest('erp sync: NormalizeAlias', TestNormalizeAlias);
+  RunTest('erp sync: code-only fallback finds a company without the role', TestCompanyCodeOnlyFallbackConflict);
+  RunTest('erp sync: company found by a non-default code', TestCompanyNonDefaultCodeMatch);
+  RunTest('erp sync: alias failure after an update', TestCompanyAliasFailureAfterUpdate);
+  RunTest('erp sync: SKU fallback sends the numbers with all attributes', TestProductSkuFallbackPatch);
+  RunTest('erp sync: inputs are trimmed', TestProductTrimmed);
+  RunTest('erp sync: a failed patch carries the product', TestProductPatchFailureCarriesProduct);
+  RunTest('erp sync: batch aborts on a 401', TestBatchAbortsOnAuthenticationError);
+  RunTest('erp sync: batch aborts on a 5xx', TestBatchAbortsOnServerError);
+  RunTest('erp sync: batch aborts on a transport error', TestBatchAbortsOnTransportError);
+  RunTest('erp sync: batch aborts on a nil item', TestBatchNilItemAborts);
+  RunTest('erp sync: TObjectList overloads', TestListOverloads);
   RunTest('erp sync: company unchanged', TestCompanyUnchanged);
   RunTest('erp sync: company ambiguous', TestCompanyAmbiguous);
   RunTest('erp sync: company validation', TestCompanyValidation);

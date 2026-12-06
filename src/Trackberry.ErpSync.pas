@@ -18,8 +18,14 @@ unit Trackberry.ErpSync;
     - SyncProducts and SyncCompanies return a TObjectList that owns its results: free the list.
       A TTrackberryErpSync never frees anything you passed in.
 
-  Strings stand for JSON null in the input items: '' means "no value". Where a field is
-  documented as "leave as is" for null, an empty string leaves it alone.
+  Inputs: every string is trimmed before it is compared or sent, and an empty or whitespace-only
+  string stands for JSON null ("no value"). Where a field is documented as "leave as is" for
+  null, an empty string leaves it alone.
+
+  Send the forms the API stores, or a run reports esoUpdated although nothing changes:
+  Produce as the English name in lower case (pear), OriginCountry as the ISO alpha-2 code (PE,
+  not Peru; UK is stored as GB). The API compares PackFormat by weight ("6000 g" equals
+  "6 kg") and folds legal-form spellings of an alias ("S.L." and "Sociedad Limitada").
 
   Hand-written. The dialect rules are those of the other hand-written units: no anonymous
   methods, inline variables or record methods. }
@@ -28,7 +34,7 @@ interface
 
 uses
   {$IFDEF FPC}SysUtils, Generics.Collections{$ELSE}System.SysUtils, System.Generics.Collections{$ENDIF},
-  Trackberry.Runtime.Json, Trackberry.Runtime.Http, Trackberry.Runtime.Client,
+  Trackberry.Runtime.Json, Trackberry.Runtime.Client,
   Trackberry.Runtime.Types, Trackberry.Models, Trackberry.Api.Companies,
   Trackberry.Api.ProductsAndOrders, Trackberry.Client;
 
@@ -49,22 +55,35 @@ type
   ETrackberryValidationError = class(EArgumentException);
 
   { A lookup by ERP key found more than one record (or said has_more), so the sync does not
-    guess which one is meant and writes nothing. Ids names the matches (at least two; a list
-    that said has_more may have more than it names). }
+    guess which one is meant and writes nothing. Ids names the matches it saw (two or more, or
+    one when the list also said has_more). }
   ETrackberryAmbiguousLookupError = class(Exception)
   public
     Ids: TArray<string>;
     constructor CreateAmbiguous(const What, Key: string; const AIds: TArray<string>);
   end;
 
+  { The ERP code belongs to a company that does not have the role asked for (a supplier, a
+    company with no roles, the organization's own company). The sync neither creates nor changes
+    anything: give that company the role in Trackberry, or fix the code. CompanyId names it. }
+  ETrackberryErpConflictError = class(Exception)
+  public
+    CompanyId: string;
+    constructor CreateConflict(const ErpCode, ACompanyId, RoleName: string);
+  end;
+
   { One ERP article to sync (a product). Create it, set the fields, free it yourself.
     ErpArticleNumber and ErpSubArticleNumber are strings and go together; with both the
-    product is looked up by them and they, with the five attributes below, are authoritative:
-    an empty attribute means "any value" and clears the stored one. Without them the product is
-    looked up by Sku and an empty attribute is left as is.
+    product is looked up by them (then by Sku when that finds nothing and a Sku is set), and
+    they, with the five attributes below, are authoritative: an empty attribute means "any
+    value" and clears the stored one. Without them the product is looked up by Sku and an empty
+    attribute is left as is. When the numbers are given to a product that has none, or other
+    ones, the five attributes and Organic are all sent, as the API requires.
     Send Produce as the English name in lower case (pear) and OriginCountry as the ISO alpha-2
     code (PE, not Peru): the API stores them that way, and a text written otherwise compares as
-    different on every run, so every run would report esoUpdated. }
+    different on every run, so every run would report esoUpdated. Produce, OriginCountry and
+    the ERP numbers compare without regard to case; PackFormat is compared by weight by the API
+    but as text here, so send the form the API returns. }
   TErpProduct = class
   public
     Sku: string;
@@ -86,7 +105,13 @@ type
 
   { One ERP customer to sync (a company). ErpCode is required; Name is required when the
     company has to be created. Aliases are other spellings of the name; they are only ever
-    added, never removed. Role defaults to ercCustomer; use ercSupplier for suppliers. }
+    added, never removed, and a spelling the company has (compared without case, spaces or
+    punctuation, and with legal forms folded by the API) is not added again. Country is a
+    two-letter code (UK is stored as GB). Role defaults to ercCustomer; use ercSupplier for
+    suppliers.
+    A company Trackberry already knows from documents, but without this ERP code, is not found
+    by the code, so the create fails with company_exists (the message names that company):
+    set its ERP code once in Trackberry (or with update_company) and later runs find it. }
   TErpCompany = class
   public
     ErpCode: string;
@@ -104,13 +129,14 @@ type
     FKey: string;
   public
     Outcome: TErpSyncOutcome;
-    { The product as the API has it after the sync (the looked-up one for esoUnchanged). nil
-      when nothing exists: a failure before a product was found, or a discontinued article
-      that was absent. Owned by the result. }
+    { The product as the API has it after the sync (the looked-up one for esoUnchanged). When
+      a write failed after the lookup found the product, the product as it was found. nil when
+      no product exists or was found: a failure before that, or a discontinued article that was
+      absent. Owned by the result. }
     Product: TProduct;
     { Why it failed (esoFailed only): an ETrackberryError or subclass, an
       ETrackberryValidationError, an ETrackberryAmbiguousLookupError or an
-      EHttpTransportError. Owned by the result. }
+      ETrackberryErpConflictError. Owned by the result. }
     Error: Exception;
     constructor Create(AItem: TErpProduct);
     destructor Destroy; override;
@@ -129,8 +155,8 @@ type
     FKey: string;
   public
     Outcome: TErpSyncOutcome;
-    { The company after the sync. For a failed alias it is the company as it was after the last
-      write that worked (created or updated). Owned by the result. }
+    { The company after the sync. When a write failed, the company as it was after the last
+      write that worked (or as found). Owned by the result. }
     Company: TCompany;
     { As in TErpProductSyncResult. Owned by the result. }
     Error: Exception;
@@ -145,11 +171,21 @@ type
   TErpProductSyncResults = TObjectList<TErpProductSyncResult>;
   TErpCompanySyncResults = TObjectList<TErpCompanySyncResult>;
 
+  { Batch error policy (SyncProducts, SyncCompanies). Recorded on the item as esoFailed, and
+    the run goes on: the client's typed errors about the item (400, 404, 409, 422 and the
+    like: the 4xx errors other than 401, 403 and 429), ETrackberryValidationError,
+    ETrackberryAmbiguousLookupError and ETrackberryErpConflictError. Raised, aborting the run
+    (the results so far are freed): ETrackberryAuthenticationError (401),
+    ETrackberryPermissionError (403), ETrackberryRateLimitError (429, left after the client's
+    retries), a 5xx left after the retries, transport errors and timeouts left after the
+    retries, JSON errors from a malformed answer, and programming errors (a nil item). Running again is safe: the helpers only send what differs. }
   TTrackberryErpSync = class
   private
     FClient: TTrackberryClient;
-    function FindProduct(Item: TErpProduct): TProduct;
-    function FindCompany(Item: TErpCompany): TCompany;
+    function FindProduct(Item: TErpProduct; BySku: Boolean): TProduct;
+    function FindCompany(Item: TErpCompany; WithRole: Boolean): TCompany;
+    function LocateProduct(Item: TErpProduct): TProduct;
+    function LocateCompany(Item: TErpCompany): TCompany;
     procedure SyncProductInto(Item: TErpProduct; Result: TErpProductSyncResult);
     procedure SyncCompanyInto(Item: TErpCompany; Result: TErpCompanySyncResult);
     procedure UpdateProductFrom(Item: TErpProduct; Found: TProduct; Result: TErpProductSyncResult);
@@ -162,36 +198,46 @@ type
     { Brings one product in step with the item. The result is yours to free; its Outcome is
       esoCreated, esoUpdated or esoUnchanged. Anything that goes wrong is raised: an
       ETrackberryValidationError before any request, an ETrackberryAmbiguousLookupError when
-      the lookup finds more than one product, or the client's ETrackberryError. }
+      a lookup finds more than one product, or the client's ETrackberryError.
+      The product is looked up by the ERP numbers when it has both, else by Sku; when the
+      numbers find nothing and a Sku is set, by Sku before anything is created. When the create
+      answers product_exists (a product exists under that SKU already), the Sku is looked up
+      once more and the product found is synced. }
     function SyncProduct(Item: TErpProduct): TErpProductSyncResult;
 
     { SyncProduct for every item, in order, one after the other. Returns one result per item
-      (free the list: it owns them). A validation error, an ambiguous lookup, an API error or a
-      transport failure on one item makes that result esoFailed (see Error) and the run goes on
-      with the next. Other exceptions (a programming error) abort the run and are raised, with
-      the results so far freed. The items stay yours. }
+      (free the list: it owns them). Errors follow the batch error policy above. The items stay
+      yours. }
     function SyncProducts(const Items: array of TErpProduct): TErpProductSyncResults; overload;
     function SyncProducts(Items: TObjectList<TErpProduct>): TErpProductSyncResults; overload;
 
     { Brings one company in step with the item (Role defaults to customer): looks it up by Role
-      and ErpCode, creates it with that role when missing, patches the name, the country and the
-      case of the ERP code when they differ (never the roles), then adds the aliases it does not
-      have yet. Raises like SyncProduct. When adding an alias fails after the company was
-      written, the call raises and the result with the company is lost: use SyncCompanies to
-      keep it. }
+      and ErpCode (the code is unique in the organization and matches any of the company's
+      codes), creates it with that role when missing, patches the name and the country when
+      they differ (never the roles, never the ERP code: the lookup ignores case), then adds the
+      aliases it does not have yet. When the role lookup finds nothing, the code is looked up
+      once more without a role: a company found that way has another role, and the sync raises
+      ETrackberryErpConflictError rather than create or change it. Raises like SyncProduct. When
+      adding an alias fails after the company was written, the call raises and the result with
+      the company is lost: use SyncCompanies to keep it. }
     function SyncCompany(Item: TErpCompany): TErpCompanySyncResult;
 
-    { SyncCompany for every item, as SyncProducts. A result that failed on an alias still
+    { SyncCompany for every item, as SyncProducts. A result that failed on a write still
       carries the company. }
     function SyncCompanies(const Items: array of TErpCompany): TErpCompanySyncResults; overload;
     function SyncCompanies(Items: TObjectList<TErpCompany>): TErpCompanySyncResults; overload;
   end;
 
 { The alias form two spellings are compared in: lower case, with everything but letters and
-  digits removed (ASCII punctuation and spaces; characters beyond ASCII are kept). }
+  digits removed. Unicode aware without the RTL's string manager (on Free Pascal the Character
+  unit has its own tables), so a name written with a capital or a small n with tilde compares
+  equal. }
 function NormalizeAlias(const S: string): string;
 
 implementation
+
+uses
+  {$IFDEF FPC}Character{$ELSE}System.Character{$ENDIF};
 
 const
   { Two is enough to tell one match from several. }
@@ -205,6 +251,13 @@ begin
   inherited Create(ErrorText('More than one ' + What + ' matches ' + Key + ' (' +
     JoinValues(AIds, ', ') + '), so nothing was written.'));
   Ids := AIds;
+end;
+
+constructor ETrackberryErpConflictError.CreateConflict(const ErpCode, ACompanyId, RoleName: string);
+begin
+  inherited Create(ErrorText('The ERP code ' + ErpCode + ' belongs to company ' + ACompanyId +
+    ', which is not a ' + RoleName + ', so nothing was written.'));
+  CompanyId := ACompanyId;
 end;
 
 constructor TErpProduct.Create;
@@ -223,9 +276,9 @@ end;
 function ProductKey(Item: TErpProduct): string;
 begin
   if (Trim(Item.ErpArticleNumber) <> '') or (Trim(Item.ErpSubArticleNumber) <> '') then
-    Result := Item.ErpArticleNumber + '/' + Item.ErpSubArticleNumber
+    Result := Trim(Item.ErpArticleNumber) + '/' + Trim(Item.ErpSubArticleNumber)
   else
-    Result := Item.Sku;
+    Result := Trim(Item.Sku);
 end;
 
 constructor TErpProductSyncResult.Create(AItem: TErpProduct);
@@ -262,7 +315,7 @@ begin
   inherited Create;
   FItem := AItem;
   if AItem <> nil then
-    FKey := AItem.ErpCode;
+    FKey := Trim(AItem.ErpCode);
   Outcome := esoUnchanged;
 end;
 
@@ -285,9 +338,20 @@ begin
   Result := Trim(S) = '';
 end;
 
-function SameLower(const A, B: string): Boolean;
+{ Lower case, character by character. SysUtils.LowerCase needs a widestring manager for
+  anything beyond ASCII on Free Pascal (and raises without one); the Character unit does not. }
+function FoldCase(const S: string): string;
+var
+  I: Integer;
 begin
-  Result := LowerCase(A) = LowerCase(B);
+  Result := S;
+  for I := 1 to Length(Result) do
+    Result[I] := TCharacter.ToLower(Result[I]);
+end;
+
+function SameFolded(const A, B: string): Boolean;
+begin
+  Result := FoldCase(A) = FoldCase(B);
 end;
 
 { A stored string that the API may have as null: null reads as ''. }
@@ -301,21 +365,20 @@ end;
 
 function NormalizeAlias(const S: string): string;
 var
-  Lower: string;
   I, N: Integer;
   C: Char;
 begin
-  Lower := LowerCase(S);
   Result := '';
-  SetLength(Result, Length(Lower));
+  SetLength(Result, Length(S));
   N := 0;
-  for I := 1 to Length(Lower) do
+  for I := 1 to Length(S) do
   begin
-    C := Lower[I];
-    if ((C >= 'a') and (C <= 'z')) or ((C >= '0') and (C <= '9')) or (Ord(C) >= 128) then
+    C := S[I];
+    // surrogates (letters beyond the BMP) are kept as they are, without case folding
+    if TCharacter.IsLetterOrDigit(C) or ((Ord(C) >= $D800) and (Ord(C) <= $DFFF)) then
     begin
       Inc(N);
-      Result[N] := C;
+      Result[N] := TCharacter.ToLower(C);
     end;
   end;
   SetLength(Result, N);
@@ -340,6 +403,39 @@ begin
   List[Length(List) - 1] := Value;
 end;
 
+{ A copy of the item with every string trimmed. The caller frees it. }
+function TrimmedProduct(Item: TErpProduct): TErpProduct;
+begin
+  Result := TErpProduct.Create;
+  Result.Sku := Trim(Item.Sku);
+  Result.Description := Trim(Item.Description);
+  Result.Unit_ := Trim(Item.Unit_);
+  Result.ErpArticleNumber := Trim(Item.ErpArticleNumber);
+  Result.ErpSubArticleNumber := Trim(Item.ErpSubArticleNumber);
+  Result.Produce := Trim(Item.Produce);
+  Result.Variety := Trim(Item.Variety);
+  Result.Calibre := Trim(Item.Calibre);
+  Result.PackFormat := Trim(Item.PackFormat);
+  Result.OriginCountry := Trim(Item.OriginCountry);
+  Result.Organic := Item.Organic;
+  Result.Discontinued := Item.Discontinued;
+end;
+
+{ A copy with every string trimmed and the blank aliases dropped. The caller frees it. }
+function TrimmedCompany(Item: TErpCompany): TErpCompany;
+var
+  I: Integer;
+begin
+  Result := TErpCompany.Create;
+  Result.ErpCode := Trim(Item.ErpCode);
+  Result.Name := Trim(Item.Name);
+  Result.Country := Trim(Item.Country);
+  Result.Role := Item.Role;
+  for I := 0 to Length(Item.Aliases) - 1 do
+    if not Blank(Item.Aliases[I]) then
+      AppendText(Result.Aliases, Trim(Item.Aliases[I]));
+end;
+
 function HasErpPair(Item: TErpProduct): Boolean;
 begin
   Result := (not Blank(Item.ErpArticleNumber)) and (not Blank(Item.ErpSubArticleNumber));
@@ -347,22 +443,12 @@ end;
 
 procedure ValidateProduct(Item: TErpProduct);
 begin
-  if Item = nil then
-    raise ETrackberryValidationError.Create('The product item is nil.');
   if Blank(Item.ErpArticleNumber) <> Blank(Item.ErpSubArticleNumber) then
     raise ETrackberryValidationError.Create(
       'A product needs both ErpArticleNumber and ErpSubArticleNumber, or neither.');
   if (not HasErpPair(Item)) and Blank(Item.Sku) then
     raise ETrackberryValidationError.Create(
       'A product needs the ERP article and sub-article numbers or a SKU.');
-end;
-
-procedure ValidateCompany(Item: TErpCompany);
-begin
-  if Item = nil then
-    raise ETrackberryValidationError.Create('The company item is nil.');
-  if Blank(Item.ErpCode) then
-    raise ETrackberryValidationError.Create('A company needs an ErpCode.');
 end;
 
 function RoleText(Role: TErpCompanyRole): string;
@@ -385,11 +471,18 @@ begin
   end;
 end;
 
-{ Whether the exception is one a batch records on the item and goes on from. }
+{ Whether a batch records the exception on the item and goes on (see the batch error policy):
+  the errors about the item. Authentication, permission and rate-limit errors, transport and
+  JSON errors and programming errors are not, so they abort the run. }
 function IsRecordable(E: Exception): Boolean;
 begin
-  Result := (E is EApiError) or (E is ETrackberryValidationError) or
-    (E is ETrackberryAmbiguousLookupError) or (E is EHttpTransportError);
+  if E is ETrackberryError then
+    Result := (ETrackberryError(E).StatusCode >= 400) and (ETrackberryError(E).StatusCode < 500) and
+      not ((E is ETrackberryAuthenticationError) or (E is ETrackberryPermissionError) or
+      (E is ETrackberryRateLimitError))
+  else
+    Result := (E is ETrackberryValidationError) or (E is ETrackberryAmbiguousLookupError) or
+      (E is ETrackberryErpConflictError);
 end;
 
 { ---- client ---- }
@@ -402,10 +495,10 @@ begin
   FClient := AClient;
 end;
 
-{ The one product the item's key finds (the caller frees it), or nil when there is none.
-  Raises ETrackberryAmbiguousLookupError for more than one. No status filter: a discontinued
-  product is found too. }
-function TTrackberryErpSync.FindProduct(Item: TErpProduct): TProduct;
+{ The one product the item's key finds (the caller frees it), or nil when there is none: by
+  the SKU, or else by the ERP numbers. Raises ETrackberryAmbiguousLookupError for more than
+  one. No status filter: a discontinued product is found too. }
+function TTrackberryErpSync.FindProduct(Item: TErpProduct; BySku: Boolean): TProduct;
 var
   Params: TListProductsParams;
   Page: TListProductsResponse;
@@ -415,13 +508,13 @@ begin
   Result := nil;
   Params := TListProductsParams.Create;
   try
-    if HasErpPair(Item) then
+    if BySku then
+      Params.Sku := Item.Sku
+    else
     begin
       Params.ErpArticleNumber := Item.ErpArticleNumber;
       Params.ErpSubArticleNumber := Item.ErpSubArticleNumber;
-    end
-    else
-      Params.Sku := Item.Sku;
+    end;
     Params.Limit := LookupLimit;
     Page := FClient.ProductsAndOrders.ListProducts(Params);
   finally
@@ -450,7 +543,18 @@ begin
   end;
 end;
 
-function TTrackberryErpSync.FindCompany(Item: TErpCompany): TCompany;
+{ The lookup of a sync: the ERP numbers when the item has both, then the SKU when the numbers
+  found nothing, else the SKU alone. }
+function TTrackberryErpSync.LocateProduct(Item: TErpProduct): TProduct;
+begin
+  Result := nil;
+  if HasErpPair(Item) then
+    Result := FindProduct(Item, False);
+  if (Result = nil) and (not Blank(Item.Sku)) then
+    Result := FindProduct(Item, True);
+end;
+
+function TTrackberryErpSync.FindCompany(Item: TErpCompany; WithRole: Boolean): TCompany;
 var
   Params: TListCompaniesParams;
   Page: TListCompaniesResponse;
@@ -460,7 +564,8 @@ begin
   Result := nil;
   Params := TListCompaniesParams.Create;
   try
-    Params.Role := RoleFilter(Item.Role);
+    if WithRole then
+      Params.Role := RoleFilter(Item.Role);
     Params.ErpCode := Item.ErpCode;
     Params.Limit := LookupLimit;
     Page := FClient.Companies.ListCompanies(Params);
@@ -487,6 +592,24 @@ begin
   finally
     Page.Free;
   end;
+end;
+
+{ The company of the item's role and code, or nil when there is none and the code is free.
+  Raises ETrackberryErpConflictError when the code belongs to a company without the role. }
+function TTrackberryErpSync.LocateCompany(Item: TErpCompany): TCompany;
+var
+  Other: TCompany;
+  OtherId: string;
+begin
+  Result := FindCompany(Item, True);
+  if Result <> nil then
+    Exit;
+  Other := FindCompany(Item, False);
+  if Other = nil then
+    Exit;
+  OtherId := Other.Id;
+  Other.Free;
+  raise ETrackberryErpConflictError.CreateConflict(Item.ErpCode, OtherId, RoleText(Item.Role));
 end;
 
 { ---- products ---- }
@@ -521,37 +644,73 @@ begin
       Result.ErpSubArticleNumber := TJsonNode.NewString(Item.ErpSubArticleNumber);
     end;
     if Pair or (Item.Produce <> '') then
-      if Item.Produce = '' then Result.ProduceIsNull := True else Result.Produce := Item.Produce;
+    begin
+      if Item.Produce = '' then
+        Result.ProduceIsNull := True
+      else
+        Result.Produce := Item.Produce;
+    end;
     if Pair or (Item.Variety <> '') then
-      if Item.Variety = '' then Result.VarietyIsNull := True else Result.Variety := Item.Variety;
+    begin
+      if Item.Variety = '' then
+        Result.VarietyIsNull := True
+      else
+        Result.Variety := Item.Variety;
+    end;
     if Pair or (Item.Calibre <> '') then
-      if Item.Calibre = '' then Result.CalibreIsNull := True else Result.Calibre := Item.Calibre;
+    begin
+      if Item.Calibre = '' then
+        Result.CalibreIsNull := True
+      else
+        Result.Calibre := Item.Calibre;
+    end;
     if Pair or (Item.PackFormat <> '') then
-      if Item.PackFormat = '' then Result.PackFormatIsNull := True else Result.PackFormat := Item.PackFormat;
+    begin
+      if Item.PackFormat = '' then
+        Result.PackFormatIsNull := True
+      else
+        Result.PackFormat := Item.PackFormat;
+    end;
     if Pair or (Item.OriginCountry <> '') then
+    begin
       if Item.OriginCountry = '' then
         Result.OriginCountryIsNull := True
       else
         Result.OriginCountry := Item.OriginCountry;
+    end;
     if Pair or (Item.Organic <> eobNull) then
+    begin
       if Item.Organic = eobNull then
         Result.OrganicIsNull := True
       else
         Result.Organic := Item.Organic = eobTrue;
+    end;
   except
     Result.Free;
     raise;
   end;
 end;
 
+{ Whether an attribute goes into a patch: with ERP numbers it is authoritative (sent when it
+  differs, and always when the numbers themselves are sent, as the API wants all of them
+  then); without, only a value that differs is sent and an empty one leaves it alone. }
+function SendAttribute(Pair, NumbersSent, Empty, Differs: Boolean): Boolean;
+begin
+  if Pair then
+    Result := NumbersSent or Differs
+  else
+    Result := (not Empty) and Differs;
+end;
+
 { The body of a patch holding only what differs, or nil when nothing does. }
 function BuildProductPatch(Item: TErpProduct; Found: TProduct): TUpdateProductRequest;
 var
-  Pair, Dirty, WasDiscontinued: Boolean;
+  Pair, Dirty, WasDiscontinued, NumbersSent: Boolean;
   Have: TErpOptionalBool;
 begin
   Pair := HasErpPair(Item);
   Dirty := False;
+  NumbersSent := False;
   Result := TUpdateProductRequest.Create;
   try
     // sku, description, unit: empty leaves as is, otherwise exact
@@ -575,38 +734,47 @@ begin
     if Pair then
     begin
       // the API wants the two numbers together; case aside they are the same number
-      if (not SameLower(Item.ErpArticleNumber,
+      if (not SameFolded(Item.ErpArticleNumber,
           Stored(Found.ErpArticleNumber, Found.ErpArticleNumberIsNull))) or
-        (not SameLower(Item.ErpSubArticleNumber,
+        (not SameFolded(Item.ErpSubArticleNumber,
           Stored(Found.ErpSubArticleNumber, Found.ErpSubArticleNumberIsNull))) then
       begin
         Result.ErpArticleNumber := TJsonNode.NewString(Item.ErpArticleNumber);
         Result.ErpSubArticleNumber := TJsonNode.NewString(Item.ErpSubArticleNumber);
+        NumbersSent := True;
         Dirty := True;
       end;
     end;
 
-    // the attributes: authoritative with ERP numbers (empty clears), else empty leaves as is
-    if (Pair or (Item.Produce <> '')) and
-      (not SameLower(Item.Produce, Stored(Found.Produce, Found.ProduceIsNull))) then
+    if SendAttribute(Pair, NumbersSent, Item.Produce = '',
+      not SameFolded(Item.Produce, Stored(Found.Produce, Found.ProduceIsNull))) then
     begin
-      if Item.Produce = '' then Result.ProduceIsNull := True else Result.Produce := Item.Produce;
+      if Item.Produce = '' then
+        Result.ProduceIsNull := True
+      else
+        Result.Produce := Item.Produce;
       Dirty := True;
     end;
-    if (Pair or (Item.Variety <> '')) and
-      (Item.Variety <> Stored(Found.Variety, Found.VarietyIsNull)) then
+    if SendAttribute(Pair, NumbersSent, Item.Variety = '',
+      Item.Variety <> Stored(Found.Variety, Found.VarietyIsNull)) then
     begin
-      if Item.Variety = '' then Result.VarietyIsNull := True else Result.Variety := Item.Variety;
+      if Item.Variety = '' then
+        Result.VarietyIsNull := True
+      else
+        Result.Variety := Item.Variety;
       Dirty := True;
     end;
-    if (Pair or (Item.Calibre <> '')) and
-      (Item.Calibre <> Stored(Found.Calibre, Found.CalibreIsNull)) then
+    if SendAttribute(Pair, NumbersSent, Item.Calibre = '',
+      Item.Calibre <> Stored(Found.Calibre, Found.CalibreIsNull)) then
     begin
-      if Item.Calibre = '' then Result.CalibreIsNull := True else Result.Calibre := Item.Calibre;
+      if Item.Calibre = '' then
+        Result.CalibreIsNull := True
+      else
+        Result.Calibre := Item.Calibre;
       Dirty := True;
     end;
-    if (Pair or (Item.PackFormat <> '')) and
-      (Item.PackFormat <> Stored(Found.PackFormat, Found.PackFormatIsNull)) then
+    if SendAttribute(Pair, NumbersSent, Item.PackFormat = '',
+      Item.PackFormat <> Stored(Found.PackFormat, Found.PackFormatIsNull)) then
     begin
       if Item.PackFormat = '' then
         Result.PackFormatIsNull := True
@@ -614,8 +782,8 @@ begin
         Result.PackFormat := Item.PackFormat;
       Dirty := True;
     end;
-    if (Pair or (Item.OriginCountry <> '')) and
-      (not SameLower(Item.OriginCountry, Stored(Found.OriginCountry, Found.OriginCountryIsNull))) then
+    if SendAttribute(Pair, NumbersSent, Item.OriginCountry = '',
+      not SameFolded(Item.OriginCountry, Stored(Found.OriginCountry, Found.OriginCountryIsNull))) then
     begin
       if Item.OriginCountry = '' then
         Result.OriginCountryIsNull := True
@@ -624,7 +792,7 @@ begin
       Dirty := True;
     end;
     Have := OrganicOf(Found);
-    if (Pair or (Item.Organic <> eobNull)) and (Item.Organic <> Have) then
+    if SendAttribute(Pair, NumbersSent, Item.Organic = eobNull, Item.Organic <> Have) then
     begin
       if Item.Organic = eobNull then
         Result.OrganicIsNull := True
@@ -653,11 +821,13 @@ begin
   end;
 end;
 
-{ The "present" path: Found is owned by Result from here on. }
+{ The "present" path: Found is owned by Result from here on, and stays there when the patch
+  fails. }
 procedure TTrackberryErpSync.UpdateProductFrom(Item: TErpProduct; Found: TProduct;
   Result: TErpProductSyncResult);
 var
   Patch: TUpdateProductRequest;
+  Updated: TProduct;
 begin
   Result.Product := Found;
   Patch := BuildProductPatch(Item, Found);
@@ -667,73 +837,82 @@ begin
     Exit;
   end;
   try
-    Result.Product := FClient.ProductsAndOrders.UpdateProduct(Found.Id, Patch);
+    Updated := FClient.ProductsAndOrders.UpdateProduct(Found.Id, Patch);
   finally
     Patch.Free;
   end;
+  Result.Product := Updated;
   Found.Free;
   Result.Outcome := esoUpdated;
 end;
 
 procedure TTrackberryErpSync.SyncProductInto(Item: TErpProduct; Result: TErpProductSyncResult);
 var
+  Work: TErpProduct;
   Found: TProduct;
   Body: TCreateProductRequest;
   Original: Exception;
 begin
-  ValidateProduct(Item);
-  Found := FindProduct(Item);
-  if Found = nil then
-  begin
-    if Item.Discontinued then
-    begin
-      // nothing to retire, and a create has no discontinued field
-      Result.Outcome := esoUnchanged;
-      Exit;
-    end;
-    if Blank(Item.Sku) then
-      raise ETrackberryValidationError.Create('A SKU is required to create a product.');
-    Body := BuildCreateProduct(Item);
-    Original := nil;
-    try
-      try
-        Result.Product := FClient.ProductsAndOrders.CreateProduct(Body);
-      except
-        on E: ETrackberryError do
-        begin
-          if E.Code <> 'product_exists' then
-            raise;
-          // a retried POST whose first try landed, or a product made meanwhile: keep the
-          // error, look once more, and only fall back on it when that does not settle it
-          Original := Exception(AcquireExceptionObject);
-        end;
-      end;
-    finally
-      Body.Free;
-    end;
-    if Original = nil then
-    begin
-      Result.Outcome := esoCreated;
-      Exit;
-    end;
-    try
-      try
-        Found := FindProduct(Item);
-      except
-        on ETrackberryError do
-          Found := nil;
-        on ETrackberryAmbiguousLookupError do
-          Found := nil;
-      end;
-    except
-      Original.Free;
-      raise;
-    end;
+  if Item = nil then
+    raise EArgumentException.Create('The product item is nil.');
+  Work := TrimmedProduct(Item);
+  try
+    ValidateProduct(Work);
+    Found := LocateProduct(Work);
     if Found = nil then
-      raise Original;
-    Original.Free;
+    begin
+      if Work.Discontinued then
+      begin
+        // nothing to retire, and a create has no discontinued field
+        Result.Outcome := esoUnchanged;
+        Exit;
+      end;
+      if Work.Sku = '' then
+        raise ETrackberryValidationError.Create('A SKU is required to create a product.');
+      Body := BuildCreateProduct(Work);
+      Original := nil;
+      try
+        try
+          Result.Product := FClient.ProductsAndOrders.CreateProduct(Body);
+        except
+          on E: ETrackberryError do
+          begin
+            if E.Code <> 'product_exists' then
+              raise;
+            // a product exists under this SKU: keep the error, look it up, and only fall
+            // back on the error when that does not settle it
+            Original := Exception(AcquireExceptionObject);
+          end;
+        end;
+      finally
+        Body.Free;
+      end;
+      if Original = nil then
+      begin
+        Result.Outcome := esoCreated;
+        Exit;
+      end;
+      try
+        try
+          Found := FindProduct(Work, True);
+        except
+          on ETrackberryError do
+            Found := nil;
+          on ETrackberryAmbiguousLookupError do
+            Found := nil;
+        end;
+      except
+        Original.Free;
+        raise;
+      end;
+      if Found = nil then
+        raise Original;
+      Original.Free;
+    end;
+    UpdateProductFrom(Work, Found, Result);
+  finally
+    Work.Free;
   end;
-  UpdateProductFrom(Item, Found, Result);
 end;
 
 function TTrackberryErpSync.SyncProduct(Item: TErpProduct): TErpProductSyncResult;
@@ -790,39 +969,35 @@ end;
 
 { ---- companies ---- }
 
-{ The "present" path: Found is owned by Result from here on. }
+{ The "present" path: Found is owned by Result from here on, and stays there when the patch
+  fails. The ERP code is never patched: the lookup ignores case and the API keeps the stored
+  spelling. }
 procedure TTrackberryErpSync.UpdateCompanyFrom(Item: TErpCompany; Found: TCompany;
   Result: TErpCompanySyncResult);
 var
   Patch: TUpdateCompanyRequest;
+  Updated: TCompany;
   Dirty: Boolean;
 begin
   Result.Company := Found;
   Dirty := False;
   Patch := TUpdateCompanyRequest.Create;
   try
-    if (not Blank(Item.Name)) and (Item.Name <> Found.Name) then
+    if (Item.Name <> '') and (Item.Name <> Found.Name) then
     begin
       Patch.Name := Item.Name;
       Dirty := True;
     end;
-    if (not Blank(Item.Country)) and
-      (not SameLower(Item.Country, Stored(Found.Country, Found.CountryIsNull))) then
+    if (Item.Country <> '') and
+      (not SameFolded(Item.Country, Stored(Found.Country, Found.CountryIsNull))) then
     begin
       Patch.Country := Item.Country;
       Dirty := True;
     end;
-    // the lookup ignores case, so the stored code may differ in case only; a company found by
-    // another of its codes keeps its default code
-    if (Item.ErpCode <> Stored(Found.ErpCode, Found.ErpCodeIsNull)) and
-      SameLower(Item.ErpCode, Stored(Found.ErpCode, Found.ErpCodeIsNull)) then
-    begin
-      Patch.ErpCode := Item.ErpCode;
-      Dirty := True;
-    end;
     if Dirty then
     begin
-      Result.Company := FClient.Companies.UpdateCompany(Found.Id, Patch);
+      Updated := FClient.Companies.UpdateCompany(Found.Id, Patch);
+      Result.Company := Updated;
       Found.Free;
       Result.Outcome := esoUpdated;
     end
@@ -834,13 +1009,14 @@ begin
 end;
 
 { Adds the aliases the company does not have, comparing in the normalized form. Each add
-  replaces Result.Company with the company the API returns. }
+  replaces Result.Company with the company the API returns, and counts as a change only when
+  the company's aliases grew (the API folds legal-form spellings and answers 200 unchanged). }
 procedure TTrackberryErpSync.AddAliases(Item: TErpCompany; Result: TErpCompanySyncResult);
 var
   Known: TArray<string>;
   Body: TAddCompanyAliasRequest;
   Updated: TCompany;
-  I: Integer;
+  I, Before: Integer;
   Wanted: string;
 begin
   Known := nil;
@@ -852,6 +1028,7 @@ begin
     Wanted := NormalizeAlias(Item.Aliases[I]);
     if (Wanted = '') or (IndexOfText(Known, Wanted) >= 0) then
       Continue;
+    Before := Length(Result.Company.Aliases);
     Body := TAddCompanyAliasRequest.Create;
     try
       Body.Name := Item.Aliases[I];
@@ -862,78 +1039,91 @@ begin
     Result.Company.Free;
     Result.Company := Updated;
     AppendText(Known, Wanted);
-    if Result.Outcome = esoUnchanged then
+    if (Length(Updated.Aliases) > Before) and (Result.Outcome = esoUnchanged) then
       Result.Outcome := esoUpdated;
   end;
 end;
 
 procedure TTrackberryErpSync.SyncCompanyInto(Item: TErpCompany; Result: TErpCompanySyncResult);
 var
+  Work: TErpCompany;
   Found: TCompany;
   Body: TCreateCompanyRequest;
   Roles: TArray<string>;
   Original: Exception;
   Made: Boolean;
 begin
-  ValidateCompany(Item);
-  Found := FindCompany(Item);
-  Made := False;
-  if Found = nil then
-  begin
-    if Blank(Item.Name) then
-      raise ETrackberryValidationError.Create('A name is required to create a company.');
-    Body := TCreateCompanyRequest.Create;
-    Original := nil;
-    try
-      Body.Name := Item.Name;
-      Roles := nil;
-      SetLength(Roles, 1);
-      Roles[0] := RoleText(Item.Role);
-      Body.Roles := Roles;
-      Body.ErpCode := Item.ErpCode;
-      if not Blank(Item.Country) then
-        Body.Country := Item.Country;
-      try
-        Result.Company := FClient.Companies.CreateCompany(Body);
-      except
-        on E: ETrackberryError do
-        begin
-          if E.Code <> 'company_exists' then
-            raise;
-          Original := Exception(AcquireExceptionObject);
-        end;
-      end;
-    finally
-      Body.Free;
-    end;
-    if Original = nil then
+  if Item = nil then
+    raise EArgumentException.Create('The company item is nil.');
+  Work := TrimmedCompany(Item);
+  try
+    if Work.ErpCode = '' then
+      raise ETrackberryValidationError.Create('A company needs an ErpCode.');
+    Found := LocateCompany(Work);
+    Made := False;
+    if Found = nil then
     begin
-      Made := True;
-      Result.Outcome := esoCreated;
-    end
-    else
-    begin
+      if Work.Name = '' then
+        raise ETrackberryValidationError.Create('A name is required to create a company.');
+      Body := TCreateCompanyRequest.Create;
+      Original := nil;
       try
+        Body.Name := Work.Name;
+        Roles := nil;
+        SetLength(Roles, 1);
+        Roles[0] := RoleText(Work.Role);
+        Body.Roles := Roles;
+        Body.ErpCode := Work.ErpCode;
+        if Work.Country <> '' then
+          Body.Country := Work.Country;
         try
-          Found := FindCompany(Item);
+          Result.Company := FClient.Companies.CreateCompany(Body);
         except
-          on ETrackberryError do
-            Found := nil;
-          on ETrackberryAmbiguousLookupError do
-            Found := nil;
+          on E: ETrackberryError do
+          begin
+            if E.Code <> 'company_exists' then
+              raise;
+            // the name or an alias belongs to a company without this ERP code: keep the
+            // error, look once more, and fall back on it when that does not settle it
+            Original := Exception(AcquireExceptionObject);
+          end;
         end;
-      except
-        Original.Free;
-        raise;
+      finally
+        Body.Free;
       end;
-      if Found = nil then
-        raise Original;
-      Original.Free;
+      if Original = nil then
+      begin
+        Made := True;
+        Result.Outcome := esoCreated;
+      end
+      else
+      begin
+        try
+          try
+            Found := LocateCompany(Work);
+          except
+            on ETrackberryError do
+              Found := nil;
+            on ETrackberryAmbiguousLookupError do
+              Found := nil;
+            on ETrackberryErpConflictError do
+              Found := nil;
+          end;
+        except
+          Original.Free;
+          raise;
+        end;
+        if Found = nil then
+          raise Original;
+        Original.Free;
+      end;
     end;
+    if not Made then
+      UpdateCompanyFrom(Work, Found, Result);
+    AddAliases(Work, Result);
+  finally
+    Work.Free;
   end;
-  if not Made then
-    UpdateCompanyFrom(Item, Found, Result);
-  AddAliases(Item, Result);
 end;
 
 function TTrackberryErpSync.SyncCompany(Item: TErpCompany): TErpCompanySyncResult;
