@@ -47,6 +47,8 @@ jobs:
 
       - name: Install Free Pascal (Windows)
         if: runner.os == 'Windows'
+        # The installer comes from SourceForge; a slow mirror can stall for a long time.
+        timeout-minutes: 15
         uses: gcarreno/setup-lazarus@v3
         with:
           lazarus-version: stable
