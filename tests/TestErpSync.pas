@@ -672,6 +672,205 @@ begin
   end;
 end;
 
+procedure TestProductExistsRelookupAuthAborts;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  Results: TErpProductSyncResults;
+  Raised: Boolean;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  try
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(400, ProductExistsBody);
+    Rig.Fake.Reply(401, UnauthorizedBody);
+    Raised := False;
+    Results := nil;
+    try
+      Results := Rig.Sync.SyncProducts([Item]);
+    except
+      on ETrackberryAuthenticationError do
+        Raised := True;
+    end;
+    Results.Free;
+    Check(Raised, 'a 401 on the re-lookup aborts the batch instead of becoming product_exists');
+    CheckEqualInt(4, Rig.Fake.SeenCount, 'nothing after the re-lookup');
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestBatchAbortsOnPermissionAndRateLimit;
+var
+  Rig: TRig;
+  A: TErpProduct;
+  Results: TErpProductSyncResults;
+  Denied, Limited: Boolean;
+begin
+  A := TErpProduct.Create;
+  try
+    A.Sku := 'A-1';
+    Rig := TRig.Create;
+    try
+      Rig.Fake.Reply(403, '{"error":{"type":"permission_error","code":"insufficient_scope","message":"Read only","param":null}}');
+      Denied := False;
+      Results := nil;
+      try
+        Results := Rig.Sync.SyncProducts([A, A]);
+      except
+        on ETrackberryPermissionError do
+          Denied := True;
+      end;
+      Results.Free;
+      Check(Denied, 'a 403 aborts the batch');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'the second item is not tried');
+    finally
+      Rig.Free;
+    end;
+    Rig := TRig.Create;
+    try
+      Rig.Fake.Reply(429, '{"error":{"type":"rate_limit_error","code":"rate_limited","message":"Slow down","param":null}}');
+      Limited := False;
+      Results := nil;
+      try
+        Results := Rig.Sync.SyncProducts([A, A]);
+      except
+        on ETrackberryRateLimitError do
+          Limited := True;
+      end;
+      Results.Free;
+      Check(Limited, 'a 429 left after the retries aborts the batch');
+    finally
+      Rig.Free;
+    end;
+  finally
+    A.Free;
+  end;
+end;
+
+procedure TestCompanyExistsRelookupConflict;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  Results: TErpCompanySyncResults;
+begin
+  Rig := TRig.Create;
+  Item := AcmeItem;
+  try
+    Rig.Fake.Reply(200, EmptyList);        // role lookup
+    Rig.Fake.Reply(200, EmptyList);        // code lookup
+    Rig.Fake.Reply(400, CompanyExistsBody);
+    Rig.Fake.Reply(200, EmptyList);        // role lookup again
+    Rig.Fake.Reply(200, ListOf(SupplierJson));   // code lookup again: another role
+    Results := Rig.Sync.SyncCompanies([Item]);
+    try
+      Check(Results[0].Outcome = esoFailed, 'failed');
+      Check(Results[0].Error is ETrackberryErpConflictError, 'the conflict, not company_exists');
+      CheckEqualInt(5, Rig.Fake.SeenCount, 'no write after the create');
+    finally
+      Results.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestCompanyTrimmedAndSquished;
+var
+  Rig: TRig;
+  Item: TErpCompany;
+  R: TErpCompanySyncResult;
+begin
+  Rig := TRig.Create;
+  Item := TErpCompany.Create;
+  try
+    Item.ErpCode := '  C-1001'#$00A0;
+    Item.Name := ' Acme   Produce '#9;
+    Item.Country := ' ES ';
+    SetLength(Item.Aliases, 2);
+    Item.Aliases[0] := '  ';
+    Item.Aliases[1] := ' Acme  Produce   S.L. ';
+    Rig.Fake.Reply(200, ListOf(AcmeJson));
+    R := Rig.Sync.SyncCompany(Item);
+    try
+      Check(R.Outcome = esoUnchanged, 'padding and doubled spaces are not differences');
+      CheckEqualStr('C-1001', R.Key, 'trimmed key');
+      CheckEqualStr('/companies?role=customer&erp_code=C-1001&limit=2', Rig.Fake.Seen[0].Path, 'trimmed lookup');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no write');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestProductSquished;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  R: TErpProductSyncResult;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  try
+    Item.Description := 'Hass  avocado,'#$00A0'4 kg   box';
+    Item.Unit_ := ' box ';
+    Rig.Fake.Reply(200, ListOf(AvocadoJson));
+    R := Rig.Sync.SyncProduct(Item);
+    try
+      Check(R.Outcome = esoUnchanged, 'doubled spaces and a no-break space are not a difference');
+      CheckEqualInt(1, Rig.Fake.SeenCount, 'no patch');
+    finally
+      R.Free;
+    end;
+  finally
+    Item.Free;
+    Rig.Free;
+  end;
+end;
+
+procedure TestAmbiguousMessages;
+var
+  Rig: TRig;
+  Item: TErpProduct;
+  Results: TErpProductSyncResults;
+  Company: TErpCompany;
+  CR: TErpCompanySyncResults;
+begin
+  Rig := TRig.Create;
+  Item := AvocadoItem;
+  Company := AcmeItem;
+  try
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, '{"object":"list","data":[' + AvocadoJson + ',' + OtherAvocadoJson + '],"has_more":false}');
+    Results := Rig.Sync.SyncProducts([Item]);
+    try
+      Check(Pos('SKU AVO-4', ErrorMessage(Results[0].Error)) > 0, 'the SKU fallback says it matched by SKU');
+    finally
+      Results.Free;
+    end;
+    Rig.Fake.Reply(200, EmptyList);
+    Rig.Fake.Reply(200, '{"object":"list","data":[' + AcmeJson + ',' + SupplierJson + '],"has_more":false}');
+    CR := Rig.Sync.SyncCompanies([Company]);
+    try
+      Check(Pos('More than one company matches the ERP code', ErrorMessage(CR[0].Error)) > 0,
+        'the code-only lookup names no role');
+    finally
+      CR.Free;
+    end;
+  finally
+    Item.Free;
+    Company.Free;
+    Rig.Free;
+  end;
+end;
+
 procedure TestCompanyNewAliasCounts;
 var
   Rig: TRig;
@@ -781,7 +980,8 @@ end;
 procedure TestNormalizeAlias;
 begin
   CheckEqualStr('acmeproducesl', NormalizeAlias(' ACME Produce, S.L. '), 'ascii');
-  CheckEqualStr(NormalizeAlias('Pe'#$00F1'a-9'), NormalizeAlias('PE'#$00D1'A 9'), 'non-ASCII case');
+  CheckEqualStr('pe'#$00F1'a9', NormalizeAlias('Pe'#$00F1'a-9'), 'non-ASCII, exact');
+  CheckEqualStr('pe'#$00F1'a9', NormalizeAlias('PE'#$00D1'A 9'), 'non-ASCII, another case');
   CheckEqualStr('', NormalizeAlias(' .-/ '), 'only punctuation');
 end;
 
@@ -1256,6 +1456,12 @@ begin
   RunTest('erp sync: company created with role and aliases', TestCompanyCreatedWithAliases);
   RunTest('erp sync: supplier role', TestCompanySupplierRole);
   RunTest('erp sync: company updated', TestCompanyUpdated);
+  RunTest('erp sync: a 401 on the product_exists re-lookup aborts the batch', TestProductExistsRelookupAuthAborts);
+  RunTest('erp sync: batch aborts on a 403 and a 429', TestBatchAbortsOnPermissionAndRateLimit);
+  RunTest('erp sync: company_exists then a conflict', TestCompanyExistsRelookupConflict);
+  RunTest('erp sync: company input trimmed and squished', TestCompanyTrimmedAndSquished);
+  RunTest('erp sync: product input squished', TestProductSquished);
+  RunTest('erp sync: ambiguity messages', TestAmbiguousMessages);
   RunTest('erp sync: a new alias counts as a change', TestCompanyNewAliasCounts);
   RunTest('erp sync: erp code case only is unchanged', TestCompanyErpCodeCaseOnlyIsUnchanged);
   RunTest('erp sync: an alias that did not grow is unchanged', TestCompanyAliasNotGrownIsUnchanged);

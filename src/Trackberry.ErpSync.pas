@@ -111,7 +111,7 @@ type
     suppliers.
     A company Trackberry already knows from documents, but without this ERP code, is not found
     by the code, so the create fails with company_exists (the message names that company):
-    set its ERP code once in Trackberry (or with update_company) and later runs find it. }
+    set its ERP code once in Trackberry (or with Client.Companies.UpdateCompany) and later runs find it. }
   TErpCompany = class
   public
     ErpCode: string;
@@ -273,12 +273,46 @@ begin
   Role := ercCustomer;
 end;
 
+function IsSpaceChar(C: Char): Boolean;
+begin
+  Result := (Ord(C) <= 32) or (Ord(C) = $A0) or ((Ord(C) >= $2000) and (Ord(C) <= $200A)) or
+    (Ord(C) = $202F) or (Ord(C) = $205F) or (Ord(C) = $3000);
+end;
+
+{ Trims the text and collapses every run of whitespace (a no-break space included) to one
+  space, as the API does with a SKU, a description, a unit and a company name. }
+function Squish(const S: string): string;
+var
+  I, N: Integer;
+  Pending: Boolean;
+begin
+  Result := '';
+  SetLength(Result, Length(S));
+  N := 0;
+  Pending := False;
+  for I := 1 to Length(S) do
+    if IsSpaceChar(S[I]) then
+      Pending := N > 0
+    else
+    begin
+      if Pending then
+      begin
+        Inc(N);
+        Result[N] := ' ';
+        Pending := False;
+      end;
+      Inc(N);
+      Result[N] := S[I];
+    end;
+  SetLength(Result, N);
+end;
+
 function ProductKey(Item: TErpProduct): string;
 begin
-  if (Trim(Item.ErpArticleNumber) <> '') or (Trim(Item.ErpSubArticleNumber) <> '') then
-    Result := Trim(Item.ErpArticleNumber) + '/' + Trim(Item.ErpSubArticleNumber)
+  if (Squish(Item.ErpArticleNumber) <> '') or (Squish(Item.ErpSubArticleNumber) <> '') then
+    Result := Squish(Item.ErpArticleNumber) + '/' + Squish(Item.ErpSubArticleNumber)
   else
-    Result := Trim(Item.Sku);
+    Result := Squish(Item.Sku);
 end;
 
 constructor TErpProductSyncResult.Create(AItem: TErpProduct);
@@ -315,7 +349,7 @@ begin
   inherited Create;
   FItem := AItem;
   if AItem <> nil then
-    FKey := Trim(AItem.ErpCode);
+    FKey := Squish(AItem.ErpCode);
   Outcome := esoUnchanged;
 end;
 
@@ -335,7 +369,17 @@ end;
 
 function Blank(const S: string): Boolean;
 begin
-  Result := Trim(S) = '';
+  Result := Squish(S) = '';
+end;
+
+function CharLower(C: Char): Char;
+begin
+  Result := {$IFDEF FPC}TCharacter.ToLower(C){$ELSE}C.ToLower{$ENDIF};
+end;
+
+function CharIsLetterOrDigit(C: Char): Boolean;
+begin
+  Result := {$IFDEF FPC}TCharacter.IsLetterOrDigit(C){$ELSE}C.IsLetterOrDigit{$ENDIF};
 end;
 
 { Lower case, character by character. SysUtils.LowerCase needs a widestring manager for
@@ -346,7 +390,7 @@ var
 begin
   Result := S;
   for I := 1 to Length(Result) do
-    Result[I] := TCharacter.ToLower(Result[I]);
+    Result[I] := CharLower(Result[I]);
 end;
 
 function SameFolded(const A, B: string): Boolean;
@@ -375,10 +419,10 @@ begin
   begin
     C := S[I];
     // surrogates (letters beyond the BMP) are kept as they are, without case folding
-    if TCharacter.IsLetterOrDigit(C) or ((Ord(C) >= $D800) and (Ord(C) <= $DFFF)) then
+    if CharIsLetterOrDigit(C) or ((Ord(C) >= $D800) and (Ord(C) <= $DFFF)) then
     begin
       Inc(N);
-      Result[N] := TCharacter.ToLower(C);
+      Result[N] := CharLower(C);
     end;
   end;
   SetLength(Result, N);
@@ -407,16 +451,16 @@ end;
 function TrimmedProduct(Item: TErpProduct): TErpProduct;
 begin
   Result := TErpProduct.Create;
-  Result.Sku := Trim(Item.Sku);
-  Result.Description := Trim(Item.Description);
-  Result.Unit_ := Trim(Item.Unit_);
-  Result.ErpArticleNumber := Trim(Item.ErpArticleNumber);
-  Result.ErpSubArticleNumber := Trim(Item.ErpSubArticleNumber);
-  Result.Produce := Trim(Item.Produce);
-  Result.Variety := Trim(Item.Variety);
-  Result.Calibre := Trim(Item.Calibre);
-  Result.PackFormat := Trim(Item.PackFormat);
-  Result.OriginCountry := Trim(Item.OriginCountry);
+  Result.Sku := Squish(Item.Sku);
+  Result.Description := Squish(Item.Description);
+  Result.Unit_ := Squish(Item.Unit_);
+  Result.ErpArticleNumber := Squish(Item.ErpArticleNumber);
+  Result.ErpSubArticleNumber := Squish(Item.ErpSubArticleNumber);
+  Result.Produce := Squish(Item.Produce);
+  Result.Variety := Squish(Item.Variety);
+  Result.Calibre := Squish(Item.Calibre);
+  Result.PackFormat := Squish(Item.PackFormat);
+  Result.OriginCountry := Squish(Item.OriginCountry);
   Result.Organic := Item.Organic;
   Result.Discontinued := Item.Discontinued;
 end;
@@ -427,13 +471,13 @@ var
   I: Integer;
 begin
   Result := TErpCompany.Create;
-  Result.ErpCode := Trim(Item.ErpCode);
-  Result.Name := Trim(Item.Name);
-  Result.Country := Trim(Item.Country);
+  Result.ErpCode := Squish(Item.ErpCode);
+  Result.Name := Squish(Item.Name);
+  Result.Country := Squish(Item.Country);
   Result.Role := Item.Role;
   for I := 0 to Length(Item.Aliases) - 1 do
     if not Blank(Item.Aliases[I]) then
-      AppendText(Result.Aliases, Trim(Item.Aliases[I]));
+      AppendText(Result.Aliases, Squish(Item.Aliases[I]));
 end;
 
 function HasErpPair(Item: TErpProduct): Boolean;
@@ -530,7 +574,11 @@ begin
       SetLength(Ids, Count);
       for I := 0 to Count - 1 do
         Ids[I] := Page.Data[I].Id;
-      raise ETrackberryAmbiguousLookupError.CreateAmbiguous('product', ProductKey(Item), Ids);
+      if BySku then
+        raise ETrackberryAmbiguousLookupError.CreateAmbiguous('product', 'the SKU ' + Item.Sku, Ids)
+      else
+        raise ETrackberryAmbiguousLookupError.CreateAmbiguous('product',
+          'the ERP numbers ' + ProductKey(Item), Ids);
     end;
     if Count = 1 then
     begin
@@ -582,7 +630,12 @@ begin
       SetLength(Ids, Count);
       for I := 0 to Count - 1 do
         Ids[I] := Page.Data[I].Id;
-      raise ETrackberryAmbiguousLookupError.CreateAmbiguous(RoleText(Item.Role), Item.ErpCode, Ids);
+      if WithRole then
+        raise ETrackberryAmbiguousLookupError.CreateAmbiguous(RoleText(Item.Role),
+          'the ERP code ' + Item.ErpCode, Ids)
+      else
+        raise ETrackberryAmbiguousLookupError.CreateAmbiguous('company',
+          'the ERP code ' + Item.ErpCode, Ids);
     end;
     if Count = 1 then
     begin
@@ -896,10 +949,14 @@ begin
         try
           Found := FindProduct(Work, True);
         except
-          on ETrackberryError do
+          on E: Exception do
+          begin
+            // what a batch would record about the item leaves the original error in charge;
+            // an authentication, rate-limit, server or transport error is raised as it is
+            if not IsRecordable(E) then
+              raise;
             Found := nil;
-          on ETrackberryAmbiguousLookupError do
-            Found := nil;
+          end;
         end;
       except
         Original.Free;
@@ -1102,12 +1159,13 @@ begin
           try
             Found := LocateCompany(Work);
           except
-            on ETrackberryError do
+            on E: Exception do
+            begin
+              // as for products; a conflict is raised too, it says more than company_exists
+              if (not IsRecordable(E)) or (E is ETrackberryErpConflictError) then
+                raise;
               Found := nil;
-            on ETrackberryAmbiguousLookupError do
-              Found := nil;
-            on ETrackberryErpConflictError do
-              Found := nil;
+            end;
           end;
         except
           Original.Free;
