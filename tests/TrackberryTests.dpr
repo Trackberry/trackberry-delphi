@@ -9,6 +9,7 @@ uses
   TestTrackberryClient,
   TestPaging,
   TestWebhooks,
+  TestErpSync,
   TestSmoke;
 
 begin
@@ -21,6 +22,7 @@ begin
   RunClientTests;
   RunPagingTests;
   RunWebhookTests;
+  RunErpSyncTests;
   RunSmokeTests;
   PrintSummary;
   // not Halt: with a code page switched at run time, FPC's Halt path leaves one heap block

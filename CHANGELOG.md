@@ -2,6 +2,10 @@
 
 Each entry names the API version the release pins; a release that moves the pin to a new API version says "breaking" at the top.
 
+## Unreleased
+
+- `TTrackberryErpSync` (unit `Trackberry.ErpSync`): ERP sync helpers on top of `TTrackberryClient`. `SyncProduct` and `SyncProducts` bring a product in step with an ERP article (looked up by the ERP article and sub-article numbers, else by SKU), `SyncCompany` and `SyncCompanies` do the same for a customer or supplier (looked up by role and ERP code, with aliases added). Each looks the record up, creates it when missing, patches only what differs and reports `esoCreated`, `esoUpdated`, `esoUnchanged` or `esoFailed`; an ambiguous lookup raises `ETrackberryAmbiguousLookupError` and writes nothing. The batch calls continue past a failed item.
+
 ## 0.1.0 (2026-12-06)
 
 API version `2026-10-01`.

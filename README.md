@@ -2,7 +2,7 @@
 
 The official client for the [Trackberry API](https://trackberry.com/learn/docs), for Delphi 10 Seattle and later and Free Pascal 3.2.2: shipments, tracking, documents, packing lists, free time and ERP exports, with retries, idempotency keys, typed errors, paging and webhook verification built in.
 
-The models and one API unit and class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
+The models and one API unit and class per section of the API reference are generated from the API's OpenAPI document (`openapi/openapi.json`) with [openapi-pascal](https://github.com/Trackberry/openapi-pascal). A thin hand-written layer on top (`Trackberry.Client`, `Trackberry.Webhooks`, `Trackberry.ErpSync`) sets the token, pins the API version, retries, and turns errors into exceptions. Method names are the operation names of the API reference: `list_shipments` is `ListShipments`, `record_erp_export` is `RecordErpExport`.
 
 ## Installation
 
@@ -235,6 +235,81 @@ end;
 
 `Advance` has one overload for every operation that takes `starting_after`: shipments, pending shipments, messages, share links, import reports, companies, alerts, checks, warehouses, closures, labels, automation runs, carrier free times, free time rules and tariffs, held emails, products, purchase orders, expected shipments and webhook deliveries. Leave the loop early with `Break`; only the pages you read are fetched. One pager per list you walk.
 
+## Keeping articles and customers in sync
+
+`TTrackberryErpSync` (unit `Trackberry.ErpSync`) keeps Trackberry's products and companies in step with an ERP. One call per record looks it up by its ERP key, creates it when it is missing and sends only the fields that differ when it is there, so you can run it on every export of the ERP: a second run with the same data sends nothing. All requests go through your `TTrackberryClient`, so retries, the automatic `Idempotency-Key` and the typed errors apply.
+
+```pascal
+uses
+  SysUtils, Trackberry.Client, Trackberry.ErpSync, Trackberry.Runtime.Types;
+
+var
+  Sync: TTrackberryErpSync;
+  Article: TErpProduct;
+  Customer: TErpCompany;
+  Product: TErpProductSyncResult;
+  Company: TErpCompanySyncResults;
+begin
+  Sync := TTrackberryErpSync.Create(Client);  // the client is yours to free
+  try
+    Article := TErpProduct.Create;
+    Customer := TErpCompany.Create;
+    try
+      Article.Sku := 'AVO-4';
+      Article.Description := 'Hass avocado, 4 kg box';
+      Article.ErpArticleNumber := '11049';
+      Article.ErpSubArticleNumber := '21';
+      Article.Produce := 'avocado';  // the English name in lower case
+      Article.Variety := 'Hass';
+      Article.PackFormat := '4 kg';
+      Article.OriginCountry := 'PE';  // the ISO code, not "Peru"
+
+      Product := Sync.SyncProduct(Article);  // raises on a failure
+      try
+        case Product.Outcome of
+          esoCreated: WriteLn('created ', Product.Product.Id);
+          esoUpdated: WriteLn('updated ', Product.Product.Id);
+          esoUnchanged: WriteLn('already in step');
+        end;
+      finally
+        Product.Free;
+      end;
+
+      Customer.ErpCode := 'C-1001';
+      Customer.Name := 'Acme Produce';
+      Customer.Country := 'ES';
+      SetLength(Customer.Aliases, 1);
+      Customer.Aliases[0] := 'Acme Produce S.L.';
+
+      Company := Sync.SyncCompanies([Customer]);  // one result per item, failures included
+      try
+        if Company[0].Outcome = esoFailed then
+          WriteLn(Company[0].Key, ': ', ErrorMessage(Company[0].Error));
+      finally
+        Company.Free;
+      end;
+    finally
+      Article.Free;
+      Customer.Free;
+    end;
+  finally
+    Sync.Free;
+  end;
+end;
+```
+
+Products are found by the ERP article and sub-article numbers when the item has both (strings), else by `Sku`; one number without the other is invalid. Companies are found by `Role` (default `ercCustomer`; use `ercSupplier` for suppliers) and `ErpCode`. The lookup never filters on status, so a discontinued product is found too. When the lookup matches more than one record the sync does not guess: it writes nothing and raises `ETrackberryAmbiguousLookupError`, whose `Ids` name the matches.
+
+What a sync does:
+
+- A missing product is created (a missing `Sku` is a local `ETrackberryValidationError`); with ERP numbers all five attributes are sent, nulls included, because the API requires them. A missing product with `Discontinued := True` is not created and comes back `esoUnchanged` with no product. If the create answers `product_exists` (a retried request whose first try landed), the sync looks once more and carries on with the product it finds, if there is exactly one.
+- An existing product gets a PATCH with only the differing fields. An empty `Sku`, `Description` or `Unit_` leaves the stored value alone. With ERP numbers, the five attributes and `Organic` are authoritative: an empty one clears the stored value (without them, empty leaves it alone). ERP numbers, `Produce` and `OriginCountry` compare without regard to case, so send `Produce` as the English lower-case name and `OriginCountry` as the ISO code, or every run reports `esoUpdated`. `Discontinued` flags the product, and `False` reinstates a discontinued one.
+- A missing company is created with the role you gave, then its aliases are added. An existing one gets its `Name`, `Country` and the case of its `ErpCode` patched when they differ, never its roles. Aliases are only ever added: one that equals the name or an alias the company has, after lower-casing and dropping everything but letters and digits, is skipped, and any alias added counts as `esoUpdated`.
+
+`SyncProduct` and `SyncCompany` raise on any failure (`ETrackberryError` and its subclasses, `ETrackberryValidationError`, `ETrackberryAmbiguousLookupError`). `SyncProducts` and `SyncCompanies` process the items one after the other and return one result per item in order, with `esoFailed` and the exception in `Error` for an item that raised one of those (or an `EHttpTransportError`), and go on with the next; a result that failed on an alias still carries the company. Other exceptions abort the run. `Item` and `Key` of a result map it back to the input.
+
+Memory: you own the items and the client. A result owns its `Product` or `Company` and its `Error`, so free the result (or the list the batch calls return, which owns its results). A result's `Item` is a reference to your item, valid for as long as you keep the item.
+
 ## Webhooks
 
 Verify a delivery before acting on it, with the raw body exactly as received:
@@ -291,7 +366,7 @@ openapi-pascal.version   the openapi-pascal commit the generator and the runtime
 bin/regenerate           the only way src/generated and src/runtime change
 src/runtime/             Trackberry.Runtime.* units: JSON, HTTP, retries, hashing (vendored, never edited by hand)
 src/generated/           Trackberry.Models and Trackberry.Api.<Section> (generated, never edited by hand)
-src/                     Trackberry.Client and Trackberry.Webhooks (hand-written)
+src/                     Trackberry.Client, Trackberry.Webhooks and Trackberry.ErpSync (hand-written)
 tests/                   unit tests with a fake transport, and the Prism smoke tests
 examples/                ErpPolling (compiled in CI) and VclDemo (Delphi only)
 packages/                the Lazarus (.lpk) and Delphi (.dpk) packages
