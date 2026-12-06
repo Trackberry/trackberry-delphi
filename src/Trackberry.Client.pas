@@ -28,7 +28,7 @@ uses
 
 const
   { This SDK's version, sent in the User-Agent. }
-  TrackberrySdkVersion = '0.1.0';
+  TrackberrySdkVersion = '0.2.0';
   { The environment variable read when no token is passed. }
   TrackberryTokenEnvironmentVariable = 'TRACKBERRY_API_TOKEN';
   TrackberryDefaultBaseUrl = 'https://trackberry.com/api/v1';
