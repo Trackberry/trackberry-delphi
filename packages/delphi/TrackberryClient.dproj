@@ -73,6 +73,7 @@
         <DCC_Warnings>true</DCC_Warnings>
     <DesignOnlyPackage>false</DesignOnlyPackage>
     <RuntimeOnlyPackage>true</RuntimeOnlyPackage>
+    <DllSuffix>$(Auto)</DllSuffix>
     <GenDll>true</GenDll>
     <GenPackage>true</GenPackage>
     <DCC_Description>Trackberry API client</DCC_Description>

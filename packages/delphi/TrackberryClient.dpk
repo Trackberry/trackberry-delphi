@@ -1,6 +1,6 @@
 package TrackberryClient;
 
-{ Runtime-only package for the Trackberry API client (Delphi 10 Seattle and later; Windows,
+{ Runtime-only package for the Trackberry API client (Delphi 10.4 Sydney and later; Windows,
   Win32 and Win64). It holds the hand-written units, the Trackberry.Runtime.* units and the
   generated Trackberry.Models and Trackberry.Api.<Tag> units, and nothing that needs the IDE.
   Trackberry.Runtime.Http.FpHttp is Free Pascal only and is not part of it.
@@ -34,11 +34,7 @@ package TrackberryClient;
 {$DEFINE DEBUG}
 {$ENDIF IMPLICITBUILDING}
 {$DESCRIPTION 'Trackberry API client'}
-{$IF CompilerVersion >= 34}
 {$LIBSUFFIX AUTO}
-{$ELSE}
-{$LIBSUFFIX '_pre104'}
-{$IFEND}
 {$RUNONLY}
 {$IMPLICITBUILD ON}
 
