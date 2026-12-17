@@ -98,7 +98,7 @@ jobs:
           for _ in $(seq 1 60); do curl -s -o /dev/null "http://127.0.0.1:$port/" && exit 0; sleep 1; done
           cat prism.log; exit 1
 
-      # Also builds examples/ErpPolling.dpr. Any compiler warning or hint fails the step.
+      # Also builds examples/ErpPolling.dpr and examples/ErpWorker. Any compiler warning or hint fails the step.
       - name: Unit and smoke tests (and the example)
         run: scripts/test.sh
 

@@ -38,7 +38,6 @@ procedure ImportShipment(Client: TTrackberryClient; Shipment: TShipment);
 var
   Consignment: TErpConsignment;
   Body: TRecordErpExportRequest;
-  Params: TRecordErpExportParams;
   Recorded: TErpExport;
 begin
   Consignment := Client.Shipments.GetErpConsignment(Shipment.Id);
@@ -50,13 +49,14 @@ begin
     // ... import the consignment into the ERP here ...
 
     Body := TRecordErpExportRequest.Create;
-    Params := TRecordErpExportParams.Create;
     try
       Body.FiguresVersion := Consignment.FiguresVersion;
-      // Your own key: the same import retried tomorrow is still recorded once.
-      Params.IdempotencyKey := 'export-' + Shipment.Id + '-' + Consignment.FiguresVersion;
+      // No Idempotency-Key of your own: Trackberry keeps the first answer to a key for 24 hours,
+      // errors included, so a key built from the shipment and version would replay an old
+      // erp_not_ready or an old success. erp_export is safe to repeat, and the client gives each
+      // call a key of its own for its retries.
       try
-        Recorded := Client.ShipmentActions.RecordErpExport(Shipment.Id, Body, Params);
+        Recorded := Client.ShipmentActions.RecordErpExport(Shipment.Id, Body);
         try
           WriteLn('  recorded: ', Recorded.ReviewStatus);
         finally
@@ -71,7 +71,6 @@ begin
             raise;
       end;
     finally
-      Params.Free;
       Body.Free;
     end;
   finally

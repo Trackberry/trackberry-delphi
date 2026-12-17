@@ -10,6 +10,7 @@ uses
   TestPaging,
   TestWebhooks,
   TestErpSync,
+  TestErpWorker,
   TestSmoke;
 
 begin
@@ -23,6 +24,7 @@ begin
   RunPagingTests;
   RunWebhookTests;
   RunErpSyncTests;
+  RunErpWorkerTests;
   RunSmokeTests;
   PrintSummary;
   // not Halt: with a code page switched at run time, FPC's Halt path leaves one heap block
