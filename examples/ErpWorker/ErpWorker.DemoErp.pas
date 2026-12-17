@@ -25,6 +25,7 @@ type
     procedure Fill(Target: TErpRecord; Shipment: TShipment; Consignment: TErpConsignment);
     function FillDates(Target: TErpRecord; Shipment: TShipment): Boolean;
     procedure Load;
+    procedure Reload;
     procedure Save;
   public
     { Path is the JSON file; it is created on the first write. }
@@ -49,8 +50,7 @@ begin
   inherited Create;
   FPath := APath;
   FRecords := TObjectList<TErpRecord>.Create(True);
-  FNext := 1;
-  Load;
+  Reload;  // fails now, not on the first shipment, when the file cannot be used
 end;
 
 destructor TDemoErp.Destroy;
@@ -61,6 +61,7 @@ end;
 
 function TDemoErp.RecordCount: Integer;
 begin
+  Reload;
   Result := FRecords.Count;
 end;
 
@@ -81,6 +82,7 @@ function TDemoErp.Find(const ShipmentId: string): TErpRecord;
 var
   Found: TErpRecord;
 begin
+  Reload;
   Found := Stored(ShipmentId);
   if Found = nil then
     Result := nil
@@ -214,6 +216,7 @@ var
   Created: TErpRecord;
   Number: string;
 begin
+  Reload;
   Created := TErpRecord.Create;
   FRecords.Add(Created);
   Fill(Created, Shipment, Consignment);
@@ -222,7 +225,7 @@ begin
     Number := '0' + Number;
   Created.ErpReference := 'DEMO-' + Number;
   Inc(FNext);
-  Save;  // a failed write ends the program, so the memory need not be rolled back
+  Save;
   Result := Created.Clone;
 end;
 
@@ -230,6 +233,7 @@ procedure TDemoErp.UpdateRecord(ARecord: TErpRecord; Shipment: TShipment; Consig
 var
   Current: TErpRecord;
 begin
+  Reload;
   Current := Stored(ARecord.ShipmentId);
   if Current = nil then
     raise EArgumentException.Create(ErrorText('No record for ' + ARecord.ShipmentId));
@@ -242,6 +246,7 @@ function TDemoErp.UpdateDates(ARecord: TErpRecord; Shipment: TShipment): Boolean
 var
   Current: TErpRecord;
 begin
+  Reload;
   Current := Stored(ARecord.ShipmentId);
   Result := (Current <> nil) and FillDates(Current, Shipment);
   if Result then
@@ -255,6 +260,7 @@ procedure TDemoErp.MarkRecorded(ARecord: TErpRecord);
 var
   Current: TErpRecord;
 begin
+  Reload;
   Current := Stored(ARecord.ShipmentId);
   if Current = nil then
     raise EArgumentException.Create(ErrorText('No record for ' + ARecord.ShipmentId));
@@ -311,51 +317,63 @@ begin
     Result := '';
 end;
 
+{ Memory always mirrors the file: every call starts by reading it again. So when a write fails
+  half-way, the changes that were only in memory are gone with the next call, and the ERP never
+  holds a record the file does not. }
+procedure TDemoErp.Reload;
+begin
+  FRecords.Clear;
+  FNext := 1;
+  if WorkerFileExists(FPath) then
+    try
+      Load;
+    except
+      on E: Exception do
+        RaiseBadFile(FPath, E);
+    end;
+end;
+
+function Str(Node: TJsonNode; const Name: string): string;
+begin
+  Result := RequireMember(Node, Name, jkString).AsString;
+end;
+
 procedure TDemoErp.Load;
 var
-  Source: string;
   Root, List, Item, Rows, Row: TJsonNode;
   Loaded: TErpRecord;
   Line: TErpLine;
   I, J: Integer;
 begin
-  Source := ReadTextFile(FPath);
-  if Source = '' then
-    Exit;
-  Root := TJsonNode.Parse(Source);
+  Root := TJsonNode.Parse(ReadTextFile(FPath));
   try
-    if Root.Has('next') then
-      FNext := Integer(Root.Find('next').AsInt64);
-    List := Root.Find('records');
-    if (List = nil) or (List.Kind <> jkArray) then
-      Exit;
+    FNext := Integer(RequireMember(Root, 'next', jkNumber).AsInt64);
+    List := RequireMember(Root, 'records', jkArray);
     for I := 0 to List.Count - 1 do
     begin
       Item := List.Items(I);
       Loaded := TErpRecord.Create;
       FRecords.Add(Loaded);
-      Loaded.ShipmentId := JsonText(Item, 'shipment_id');
-      Loaded.ErpReference := JsonText(Item, 'erp_reference');
-      Loaded.FiguresVersion := JsonText(Item, 'figures_version');
-      Loaded.SupplierCode := JsonText(Item, 'supplier_code');
-      Loaded.Recorded := Item.Has('recorded') and Item.Find('recorded').AsBoolean;
-      Loaded.Eta := JsonText(Item, 'eta');
-      Loaded.Etd := JsonText(Item, 'etd');
-      Loaded.OriginPort := JsonText(Item, 'origin_port');
-      Loaded.DestinationPort := JsonText(Item, 'destination_port');
-      Rows := Item.Find('lines');
-      if (Rows <> nil) and (Rows.Kind = jkArray) then
-        for J := 0 to Rows.Count - 1 do
-        begin
-          Row := Rows.Items(J);
-          Line := TErpLine.Create;
-          Loaded.Lines.Add(Line);
-          Line.PackingLineId := JsonText(Row, 'packing_line_id');
-          Line.ArticleCode := JsonText(Row, 'article_code');
-          Line.SubArticleCode := JsonText(Row, 'sub_article_code');
-          if Row.Has('box_count') then
-            Line.BoxCount := Row.Find('box_count').AsInt64;
-        end;
+      Loaded.ShipmentId := Str(Item, 'shipment_id');
+      Loaded.ErpReference := Str(Item, 'erp_reference');
+      Loaded.FiguresVersion := Str(Item, 'figures_version');
+      Loaded.SupplierCode := Str(Item, 'supplier_code');
+      Loaded.Recorded := RequireMember(Item, 'recorded', jkBoolean).AsBoolean;
+      Loaded.Eta := Str(Item, 'eta');
+      Loaded.Etd := Str(Item, 'etd');
+      Loaded.OriginPort := Str(Item, 'origin_port');
+      Loaded.DestinationPort := Str(Item, 'destination_port');
+      Rows := RequireMember(Item, 'lines', jkArray);
+      for J := 0 to Rows.Count - 1 do
+      begin
+        Row := Rows.Items(J);
+        Line := TErpLine.Create;
+        Loaded.Lines.Add(Line);
+        Line.PackingLineId := Str(Row, 'packing_line_id');
+        Line.ArticleCode := Str(Row, 'article_code');
+        Line.SubArticleCode := Str(Row, 'sub_article_code');
+        Line.BoxCount := RequireMember(Row, 'box_count', jkNumber).AsInt64;
+      end;
     end;
   finally
     Root.Free;

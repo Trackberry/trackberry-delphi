@@ -18,17 +18,20 @@ unit ErpWorker.Sync;
   asking for exactly the cursor would miss it. The overlap lists some shipments twice, which is
   harmless because a shipment is skipped only when its updated_at is the one already processed.
 
-  The cursor moves only when a whole pass finished and nothing needs another try, so a failure
-  never loses a shipment: the next pass lists it again, and the ones already done are skipped.
+  The cursor moves whenever a whole pass finished, so a pass that failed half-way never loses a
+  shipment: the next pass lists it again, and the ones already done are skipped. A pass that was
+  cut short (the list failed, a 429, Trackberry down, a stop was asked for) leaves it where it was.
 
   The list is not enough, though. The server does not change a shipment's updated_at when an
   admin confirms its figures, so a shipment that is waiting for that would never be listed
-  again. Every shipment the worker starts on goes into the state's waiting set (just before it
-  writes to the ERP) and leaves it only when it is done; every work pass looks at the whole set,
-  listed or not.
+  again. Every shipment the worker starts on goes into the state's waiting list (just before it
+  writes to the ERP) and leaves it only when it is done; every work pass looks at the whole list,
+  listed or not, by id. A shipment that failed moves to the end of the list, and a listed shipment
+  that is already in it is left to that phase, so shipments that always fail cannot keep the
+  healthy ones from being looked at.
 
   One shipment never blocks the others: whatever goes wrong with it (an error from Trackberry, or
-  from your TErp) is logged and it is tried again next pass. Only a 401 or 403 stops the worker,
+  from your TErp, whichever exception type it is) is logged and it is tried again next pass. Only a 401 or 403 stops the worker,
   and a failed list, a 429, or three shipments in a row failing because Trackberry is down end
   the pass early, with the cursor where it was.
 
@@ -63,6 +66,12 @@ type
   { Several shipments in a row failed because Trackberry did not answer: stop the pass. }
   EApiDown = class(Exception);
 
+  { A stop was asked for: the pass ends where it is, its cursor untouched. }
+  EStopRequested = class(Exception);
+
+  { Whether the program was asked to stop (Ctrl+C, SIGTERM). Called before each shipment. }
+  TStopCheck = function: Boolean;
+
   TErpWorker = class
   private
     FClient: TTrackberryClient;
@@ -72,8 +81,12 @@ type
     FRetry: Boolean;
     FDatesRetry: Boolean;
     FStrikes: Integer;
+    FDown: Boolean;
+    FStopCheck: TStopCheck;
+    FSafeErp: TErp;
     FProcessed: TArray<string>;
     procedure EnsureDatesCursor;
+    procedure CheckStop;
     procedure Walk(const Statuses: array of string; HasAfter: Boolean; After: TDateTime;
       Handler: TShipmentHandler);
     procedure HandleWork(Shipment: TShipment);
@@ -93,11 +106,14 @@ type
     procedure Log(const Msg: string); virtual;
   public
     constructor Create(AClient: TTrackberryClient; AErp: TErp; AState: TWorkerState; AClock: TClock);
+    destructor Destroy; override;
+    { Optional: asked before each shipment; True ends the pass (cursor unchanged, no failure). }
+    property StopCheck: TStopCheck read FStopCheck write FStopCheck;
     { Lists what is ready or changed since export, processes it, then looks at every shipment
-      still waiting. True when the pass finished and no shipment needs another try (a shipment
-      that waits for Trackberry, or whose errors were reported, is not a failure). False when
-      the pass was cut short (a failed list, 429, Trackberry down) or some shipment failed: try
-      again later. A 401 or 403 is raised: retrying cannot fix a token. }
+      still waiting. True when the pass finished (or was stopped on request) and no shipment
+      failed (a shipment that waits for Trackberry, or whose errors were reported, is not a
+      failure). False when the pass was cut short (a failed list, 429, Trackberry down) or some
+      shipment failed: it is tried again by the next pass. A 401 or 403 is raised: retrying cannot fix a token. }
     function WorkPoll: Boolean;
     { Lists what was already exported and refreshes its dates. Same result and errors; an
       exception from the ERP for one shipment holds the cursor and goes on with the next. }
@@ -126,6 +142,102 @@ const
   { Failures in a row, each from Trackberry not answering, after which the pass ends. }
   MaxStrikes = 3;
 
+type
+  { An exception of the ERP, whatever its type (a database error, an HTTP timeout of the ERP's own
+    client...). The worker only ever sees this one from the ERP, so it can never take an ERP
+    failure for a stop request or for Trackberry not answering. }
+  EErpFailure = class(Exception);
+
+  { Passes every call to the integrator's TErp and turns what it raises into EErpFailure. }
+  TSafeErp = class(TErp)
+  private
+    FInner: TErp;
+    procedure Fail(E: Exception);
+  public
+    constructor Create(AInner: TErp);
+    function Find(const ShipmentId: string): TErpRecord; override;
+    function Validate(Shipment: TShipment; Consignment: TErpConsignment): TObjectList<TErpError>; override;
+    function CreateRecord(Shipment: TShipment; Consignment: TErpConsignment): TErpRecord; override;
+    procedure UpdateRecord(ARecord: TErpRecord; Shipment: TShipment; Consignment: TErpConsignment); override;
+    function UpdateDates(ARecord: TErpRecord; Shipment: TShipment): Boolean; override;
+    procedure MarkRecorded(ARecord: TErpRecord); override;
+  end;
+
+constructor TSafeErp.Create(AInner: TErp);
+begin
+  inherited Create;
+  FInner := AInner;
+end;
+
+procedure TSafeErp.Fail(E: Exception);
+begin
+  raise EErpFailure.Create(ErrorText(string(E.ClassName) + ': ' + ErrorMessage(E)));
+end;
+
+function TSafeErp.Find(const ShipmentId: string): TErpRecord;
+begin
+  Result := nil;
+  try
+    Result := FInner.Find(ShipmentId);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
+function TSafeErp.Validate(Shipment: TShipment; Consignment: TErpConsignment): TObjectList<TErpError>;
+begin
+  Result := nil;
+  try
+    Result := FInner.Validate(Shipment, Consignment);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
+function TSafeErp.CreateRecord(Shipment: TShipment; Consignment: TErpConsignment): TErpRecord;
+begin
+  Result := nil;
+  try
+    Result := FInner.CreateRecord(Shipment, Consignment);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
+procedure TSafeErp.UpdateRecord(ARecord: TErpRecord; Shipment: TShipment; Consignment: TErpConsignment);
+begin
+  try
+    FInner.UpdateRecord(ARecord, Shipment, Consignment);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
+function TSafeErp.UpdateDates(ARecord: TErpRecord; Shipment: TShipment): Boolean;
+begin
+  Result := False;
+  try
+    Result := FInner.UpdateDates(ARecord, Shipment);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
+procedure TSafeErp.MarkRecorded(ARecord: TErpRecord);
+begin
+  try
+    FInner.MarkRecorded(ARecord);
+  except
+    on E: Exception do
+      Fail(E);
+  end;
+end;
+
 function TClock.Now: TDateTime;
 begin
   Result := UtcNow;
@@ -142,14 +254,28 @@ constructor TErpWorker.Create(AClient: TTrackberryClient; AErp: TErp; AState: TW
 begin
   inherited Create;
   FClient := AClient;
-  FErp := AErp;
+  FSafeErp := TSafeErp.Create(AErp);
+  FErp := FSafeErp;
   FState := AState;
   FClock := AClock;
+end;
+
+destructor TErpWorker.Destroy;
+begin
+  FSafeErp.Free;
+  inherited Destroy;
+end;
+
+procedure TErpWorker.CheckStop;
+begin
+  if Assigned(FStopCheck) and FStopCheck() then
+    raise EStopRequested.Create(ErrorText('stop requested'));
 end;
 
 procedure TErpWorker.Log(const Msg: string);
 begin
   WriteLn(FormatIso8601(FClock.Now), ' ', Msg);
+  Flush(Output);  // so the log shows up under a service or a redirect
 end;
 
 { Nothing was imported by this worker before its first run, so the dates poll starts there. It
@@ -219,8 +345,10 @@ begin
     Result := 'no answer from Trackberry (network): ' + ErrorMessage(E)
   else if E is EJsonError then
     Result := 'Trackberry sent an answer that cannot be read: ' + ErrorMessage(E)
+  else if E is EErpFailure then
+    Result := 'the ERP failed: ' + ErrorMessage(E)
   else
-    Result := 'the ERP or this machine failed (' + string(E.ClassName) + '): ' + ErrorMessage(E);
+    Result := 'this machine failed (a disk or program error, not Trackberry): ' + string(E.ClassName) + ': ' + ErrorMessage(E);
 end;
 
 function TErpWorker.WasProcessed(const Id: string): Boolean;
@@ -239,24 +367,37 @@ var
   Ids: TArray<string>;
   I: Integer;
 begin
+  Result := True;
+  if Assigned(FStopCheck) and FStopCheck() then
+    Exit;
+  // Both taken before the first request: whatever changes while we work is listed by the next
+  // pass (and the dates cursor is there before anything is imported).
   EnsureDatesCursor;
-  // Taken before the first request: whatever changes while we work is listed by the next pass.
   Started := FClock.Now;
   FRetry := False;
+  FDown := False;
   FStrikes := 0;
   FProcessed := nil;
-  Result := False;
   try
     Walk(['ready', 'changed_since_export'], FState.WorkCursor <> 0, FState.WorkCursor, HandleWork);
     // Then the shipments that wait for something the list will not show (see the unit comment).
     Ids := FState.WaitingIds;
     for I := 0 to High(Ids) do
       if not WasProcessed(Ids[I]) then
+      begin
+        CheckStop;
         Handle(Ids[I], nil);
+      end;
   except
+    on E: EStopRequested do
+    begin
+      Log('Work pass stopped on request, cursor unchanged');
+      Exit;
+    end;
     on E: EApiDown do
     begin
       Log('Work pass stopped, cursor unchanged: ' + ErrorMessage(E));
+      Result := False;
       Exit;
     end;
     on E: Exception do
@@ -264,18 +405,18 @@ begin
       if not IsTransient(E) then
         raise;
       Log('Work pass stopped, cursor unchanged: ' + WhoFailed(E));
+      Result := False;
       Exit;
     end;
   end;
+  // The pass finished: the cursor moves even when some shipment failed. That one is in the waiting
+  // list (saved before this point), and is looked at by id in every later pass.
+  FState.WorkCursor := Started;
+  // Entries older than the next list can reach can never be listed again.
+  FState.Forget(Started - Overlap);
+  FState.Save;
   if FRetry then
-    Log('Work pass finished, but some shipments need another try: cursor unchanged')
-  else
-  begin
-    FState.WorkCursor := Started;
-    // Entries older than the next list can reach can never be listed again.
-    FState.Forget(Started - Overlap);
-    FState.Save;
-  end;
+    Log('Work pass finished, but some shipments failed and are kept to be tried again');
   Result := not FRetry;
 end;
 
@@ -283,21 +424,30 @@ function TErpWorker.DatesPoll: Boolean;
 var
   Started: TDateTime;
 begin
+  Result := True;
+  if Assigned(FStopCheck) and FStopCheck() then
+    Exit;
   EnsureDatesCursor;
   Started := FClock.Now;
   FDatesRetry := False;
-  Result := False;
   try
     Walk(['exported'], True, FState.DatesCursor, HandleDates);
   except
+    on E: EStopRequested do
+    begin
+      Log('Dates pass stopped on request, cursor unchanged');
+      Exit;
+    end;
     on E: Exception do
     begin
       if not IsTransient(E) then
         raise;
       Log('Dates pass stopped, cursor unchanged: ' + WhoFailed(E));
+      Result := False;
       Exit;
     end;
   end;
+  // No waiting list here: a shipment the ERP failed on keeps the cursor, so it is listed again.
   if FDatesRetry then
     Log('Dates pass finished, but some shipments failed: cursor unchanged')
   else
@@ -310,6 +460,11 @@ end;
 
 procedure TErpWorker.HandleWork(Shipment: TShipment);
 begin
+  CheckStop;
+  // A shipment in the waiting list is read by id in the next phase: three bad ones listed
+  // together must not keep the older ones from being looked at.
+  if FState.IsWaiting(Shipment.Id) then
+    Exit;
   // Skip only when this very version of the shipment was processed: never by id alone.
   if FState.IsSeen(Shipment.Id, Shipment.UpdatedAtText) then
     Exit;
@@ -336,21 +491,23 @@ begin
       FState.AddWaiting(Id);
     soRetry:
       begin
-        // Simplest correct form: a shipment to retry goes into the waiting set AND holds the
-        // cursor. The cursor makes the list return it; the set makes sure it is looked at even
-        // if the cursor moves on later, and covers a failure after the ERP was written.
+        // To the end of the waiting list: the shipments behind it get their turn first.
         FState.AddWaiting(Id);
+        FState.MoveWaitingToEnd(Id);
         FRetry := True;
       end;
   end;
-  // After each shipment, so a crash loses little.
+  // After each shipment, so a crash loses little, and before the pass can be cut short below.
   FState.Save;
+  if FDown then
+    raise EApiDown.Create(ErrorText(Int64ToText(MaxStrikes) + ' shipments in a row failed because Trackberry did not answer'));
 end;
 
 procedure TErpWorker.HandleDates(Shipment: TShipment);
 var
   ARecord: TErpRecord;
 begin
+  CheckStop;
   try
     ARecord := FErp.Find(Shipment.Id);
     if ARecord = nil then
@@ -362,8 +519,6 @@ begin
       ARecord.Free;
     end;
   except
-    on E: EAbort do
-      raise;
     on E: Exception do
     begin
       // The ERP failed on this one: keep the cursor so the next pass lists it again, and go on.
@@ -389,7 +544,9 @@ end;
 
 { Whatever goes wrong with one shipment ends in soRetry, except what cannot be fixed by
   waiting (401, 403: raised, the worker stops) or what hits every shipment (429: raised, the
-  pass ends). Trackberry not answering three shipments in a row ends the pass too. }
+  pass ends). Trackberry not answering three shipments in a row ends the pass too (FDown: Handle
+  raises once it has kept the third one). Only 5xx, timeouts and network failures count; an
+  error of the ERP or of this machine does not. }
 function TErpWorker.Guarded(const Id: string; Shipment: TShipment; out UpdatedAt: string): TShipmentOutcome;
 begin
   UpdatedAt := '';
@@ -397,8 +554,6 @@ begin
     Result := ProcessSafely(Id, Shipment, UpdatedAt);
     FStrikes := 0;
   except
-    on E: EAbort do
-      raise;
     on E: ETrackberryAuthenticationError do
       raise;
     on E: ETrackberryPermissionError do
@@ -413,7 +568,7 @@ begin
       begin
         Inc(FStrikes);
         if FStrikes >= MaxStrikes then
-          raise EApiDown.Create(ErrorText(Int64ToText(MaxStrikes) + ' shipments in a row failed because Trackberry did not answer'));
+          FDown := True;
       end
       else
         FStrikes := 0;
@@ -435,6 +590,15 @@ begin
         Shipment := Loaded;
       end;
       UpdatedAt := Shipment.UpdatedAtText;
+      if (Loaded <> nil) and Loaded.Archived then
+      begin
+        // Lists leave archived shipments out, a read by id does not. Nothing is imported,
+        // updated or exported for it.
+        Log(Id + ' is archived in Trackberry: not imported, check it by hand');
+        FlagRecord(Id);
+        Result := soDone;
+        Exit;
+      end;
       Result := ProcessShipment(Shipment);
     except
       on E: ETrackberryNotFoundError do
@@ -520,7 +684,12 @@ begin
   Result := soDone;
   // It moved on since the list (exported by someone else, or held back again).
   if (Consignment.ReviewStatus <> 'ready') and (Consignment.ReviewStatus <> 'changed_since_export') then
+  begin
+    if (Consignment.ReviewStatus = 'exported') and (ARecord = nil) then
+      Log('Warning: ' + Shipment.Id + ' is exported in Trackberry but the ERP has no record of it: ' +
+        'check it by hand');
     Exit;
+  end;
   if (ARecord = nil) and (Consignment.ReviewStatus = 'changed_since_export') then
   begin
     // Trackberry says the ERP has it and the ERP does not. Creating it could make a duplicate.

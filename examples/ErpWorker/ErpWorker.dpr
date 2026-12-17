@@ -21,6 +21,7 @@ program ErpWorker;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF FPC}{$IFDEF UNIX}cwstring,{$ENDIF}{$ENDIF}  // first: file names and messages with accents work on Unix
   {$IFDEF FPC}SysUtils{$IFDEF UNIX}, BaseUnix{$ENDIF}{$IFDEF MSWINDOWS}, Windows{$ENDIF}
   {$ELSE}System.SysUtils{$IFDEF MSWINDOWS}, Winapi.Windows{$ENDIF}{$ENDIF},
   Trackberry.Client, Trackberry.Runtime.Types,
@@ -35,14 +36,31 @@ const
 var
   Stopping: Boolean;
 
-{ Ctrl+C asks the loop to stop after the shipment in hand: the state is saved after every
-  shipment, so nothing is lost either way. Windows (both compilers) and Free Pascal on Unix only;
-  Delphi on other platforms just dies on Ctrl+C, which is as safe. }
+{ SysUtils' GetEnvironmentVariable, named in full: the Windows unit declares one too. }
+function Env(const Name: string): string;
+begin
+  {$IFDEF FPC}
+  Result := SysUtils.GetEnvironmentVariable(Name);
+  {$ELSE}
+  Result := System.SysUtils.GetEnvironmentVariable(Name);
+  {$ENDIF}
+end;
+
+function IsStopping: Boolean;
+begin
+  Result := Stopping;
+end;
+
+{ Ctrl+C (and SIGTERM on Unix) ask the worker to stop before the next shipment: the state is saved
+  after every shipment, so nothing is lost. The first signal also puts the default behavior back,
+  so a second one ends the process at once. Windows (both compilers) and Free Pascal on Unix
+  only; Delphi on other platforms just dies on Ctrl+C, which is as safe. }
 {$IFDEF MSWINDOWS}
 {$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function OnConsoleEvent(CtrlType: DWORD): BOOL; stdcall;
 begin
   Stopping := True;
+  SetConsoleCtrlHandler(@OnConsoleEvent, False);
   Result := True;
 end;
 {$IFDEF FPC}{$POP}{$ENDIF}
@@ -52,6 +70,8 @@ end;
 procedure OnSignal(Sig: LongInt); cdecl;
 begin
   Stopping := True;
+  fpSignal(SIGINT, SignalHandler(SIG_DFL));
+  fpSignal(SIGTERM, SignalHandler(SIG_DFL));
 end;
 {$POP}
 {$ENDIF}{$ENDIF}
@@ -143,8 +163,8 @@ begin
   except
     on E: Exception do
     begin
-      WriteLn(ErrOutput, 'Cannot read ', ErpFile, ' (', ErrorMessage(E), '). Fix or move the file; ',
-        'deleting it forgets the records of shipments that were already exported.');
+      WriteLn(ErrOutput, ErrorMessage(E), '. Fix or move the file; deleting it forgets the records ',
+        'of shipments that were already exported.');
       Exit;
     end;
   end;
@@ -153,8 +173,8 @@ begin
   except
     on E: Exception do
     begin
-      WriteLn(ErrOutput, 'Cannot read ', StateFile, ' (', ErrorMessage(E), '). Fix or delete the file: ',
-        'the worker starts over and finds the records the ERP already has.');
+      WriteLn(ErrOutput, ErrorMessage(E), '. Fix or delete the file: the worker then starts over ',
+        'and finds the records the ERP already has.');
       Erp.Free;
       Erp := nil;
       Exit;
@@ -167,6 +187,7 @@ end;
 function Run(Once: Boolean): Integer;
 var
   Client: TTrackberryClient;
+  Options: TTrackberryOptions;
   Erp: TDemoErp;
   State: TWorkerState;
   Clock: TClock;
@@ -175,10 +196,19 @@ var
   NextDates: TDateTime;
 begin
   Result := 0;
-  Client := TTrackberryClient.Create('');  // '' reads TRACKBERRY_API_TOKEN
+  Options := TTrackberryOptions.Create;
+  try
+    // ApiToken stays empty: the client reads TRACKBERRY_API_TOKEN. The base URL is for a mock
+    // server when testing.
+    if Env('TRACKBERRY_BASE_URL') <> '' then
+      Options.BaseUrl := Env('TRACKBERRY_BASE_URL');
+    Client := TTrackberryClient.CreateWithOptions(Options);
+  finally
+    Options.Free;
+  end;
   try
     if not Once then
-      CatchCtrlC;
+      CatchCtrlC;  // (--once does it once the worker exists)
     // The guard comes first: the demo ERP would mark real shipments as imported.
     while not CheckSandbox(Client, Known, Sandbox) do
     begin
@@ -206,10 +236,13 @@ begin
     end;
     Clock := TClock.Create;
     Worker := TErpWorker.Create(Client, Erp, State, Clock);
+    Worker.StopCheck := IsStopping;
     try
       if Once then
       begin
-        // Both passes always run. Exit code 1 when one was cut short or a shipment failed.
+        // Both passes run (unless a stop is asked for). Exit code 1 when one was cut short or
+        // a shipment failed; a stop on request is not a failure.
+        CatchCtrlC;
         WorkOk := SafePass(Worker, False);
         DatesOk := SafePass(Worker, True);
         if not (WorkOk and DatesOk) then
@@ -241,7 +274,7 @@ end;
 
 begin
   try
-    if GetEnvironmentVariable('TRACKBERRY_API_TOKEN') = '' then
+    if Env('TRACKBERRY_API_TOKEN') = '' then
     begin
       WriteLn(ErrOutput, 'Set TRACKBERRY_API_TOKEN to the API token of an ERP sandbox organization.');
       ExitCode := 1;

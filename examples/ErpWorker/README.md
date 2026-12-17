@@ -21,6 +21,8 @@ TRACKBERRY_API_TOKEN=tb_... examples/ErpWorker/ErpWorker --once
 
 Use `--once` first: both polls run once and the program exits (code 1 when a pass was cut short or a shipment failed, so a scheduler can notice). Without it the worker runs until Ctrl+C or SIGTERM: the work poll every 5 minutes, the dates poll every 30. It writes `erp-worker-state.json` and `demo-erp.json` in the current directory.
 
+`TRACKBERRY_BASE_URL` points the program at another server, for a local mock when you test your own changes.
+
 In Delphi, add the folder, `src`, `src\runtime` and `src\generated` to the unit search path.
 
 ## What to replace
@@ -46,21 +48,30 @@ Then change things and run `--once` again, with a sandbox simulation (`POST /shi
 - `eta_change` or `etd_change` on an imported shipment: the dates poll updates the ERP record.
 - `port_change`: the port code and the destination's timezone change.
 - `packing_list_correction`: a corrected packing list gives every line a new `packing_line_id`, so the worker removes the old lines and adds the new ones, then exports the new figures version. Under explicit sign-off the export answers `erp_not_ready` until an admin confirms the shipment: the worker keeps the shipment in its `waiting` set and tries again every pass.
-- `sub_article_mapping`: gives a line without article numbers its sub-article.
+- `sub_article_mapping`: gives a line without article numbers its sub-article. `SBX-NOT-READY` then becomes ready (under automatic sign-off only), but it has no supplier, so the next run reports `unknown_supplier` for it.
 
-To start over, reset the sandbox's sample data in Trackberry and delete both files (see Files below).
+To start over, reset the sandbox's sample data in Trackberry AND delete both files (see Files below).
 
 ## Files
 
-- `erp-worker-state.json` can be deleted at any time while the ERP keeps its records: the worker then lists everything again and finds the records the ERP already has (they carry the shipment id).
+- `erp-worker-state.json` can be deleted while the ERP keeps its records: the worker then lists everything again and finds the records the ERP already has (they carry the shipment id). Imports are safe; date changes since the last dates poll are missed until the shipment changes again.
 - `demo-erp.json` cannot: it IS the demo ERP. Deleting it forgets the shipments already exported, and the ones that changed since are then only warned about.
-- A file that cannot be read stops the program with a message naming it.
+- A file that cannot be read, or whose content is not what the worker wrote (empty, `[]`, `{}`, a bad date), stops the program with a message naming it. Only a missing file means a first run.
+
+## How failures are handled
+
+- The worker keeps a `waiting` list in its state file: every shipment it starts on goes in just before it writes to the ERP, and comes out when the shipment is done. Every work pass looks at the whole list by id, because the server does not move a shipment's `updated_at` when an admin confirms its figures. That covers a shipment waiting for confirmation, a crash anywhere between writing the record and hearing back from Trackberry, and a failed try.
+- One shipment never blocks the others: an error from Trackberry or from your `TErp` is logged with the shipment id and the shipment is tried again next pass, moved to the end of the list. The work cursor still advances when a pass finishes.
+- A pass ends early, with its cursor where it was, on: a failed list, a 429 that outlived the client's retries, or three shipments in a row failing with 5xx, timeouts or network failures (Trackberry is down, not the shipment). A 401 or 403 stops the worker.
+- `--once` exits 1 when a pass was cut short or a shipment failed. Waiting for confirmation and reported validation errors are not failures.
+- Ctrl+C or SIGTERM ends the pass before the next shipment and exits 0; a second signal ends the process at once.
+- A shipment read by id that was archived meanwhile is not imported, updated or exported: it is logged and, when the ERP has a record, flagged for a person. The same for one that Trackberry shows as exported when the ERP has no record of it.
 
 ## Limits
 
 - One process per state file.
 - Keep the machine's clock synchronized. The polls overlap by 5 minutes; a clock more than 5 minutes fast can miss a change.
-- A shipment that is deleted or archived after the import is not noticed by the polls.
+- A shipment that is deleted or archived after the import is not noticed by the polls. While a shipment waits for sign-off its dates are not refreshed; they catch up once it is exported.
 - Under explicit sign-off the ERP gets a correction before an admin confirms it. Agree with the customer whether `UpdateRecord` should wait for that.
 - Agree the goods-receipt rule with the customer: after goods receipt, show changed quantities to a person instead of overwriting them (see the comment on `UpdateRecord`).
 - The demo ERP reads its whole file at start and is not for production.

@@ -6,8 +6,8 @@ unit ErpWorker.State;
     work_cursor   when the last complete work pass started (null before the first one)
     dates_cursor  the same for the dates pass
     seen          shipment id -> the updated_at that was last processed
-    waiting       ids of shipments that are not finished: the ERP has (or may have) a record
-                  that Trackberry has not accepted yet, or the last try failed
+    waiting       (an ordered list) ids of shipments that are not finished: the ERP has (or may
+                  have) a record that Trackberry has not accepted yet, or the last try failed
 
   The cursors say where to start listing; seen says which of the listed shipments are already
   done. Both are needed: the lists overlap on purpose (see ErpWorker.Sync), and a shipment is
@@ -28,7 +28,7 @@ uses
   {$IFDEF FPC}SysUtils, Generics.Collections{$ELSE}System.SysUtils, System.Generics.Collections{$ENDIF};
 
 type
-  { The updated_at last processed for one shipment. }
+  { The updated_at last processed for one shipment (not used for the waiting ids). }
   TSeenEntry = class
   public
     ShipmentId: string;
@@ -39,14 +39,17 @@ type
   private
     FPath: string;
     FSeen: TObjectList<TSeenEntry>;  // sorted by shipment id, so a lookup is a binary search
-    FWaiting: TObjectList<TSeenEntry>;  // the same, only the ids
+    FWaiting: TObjectList<TSeenEntry>;  // only the ids, in the order they will be looked at
     function IndexOfId(List: TObjectList<TSeenEntry>; const ShipmentId: string; out Index: Integer): Boolean;
+    function WaitingIndex(const ShipmentId: string): Integer;
+    procedure Load;
   public
     { Both cursors are UTC; 0 means "none yet". }
     WorkCursor: TDateTime;
     DatesCursor: TDateTime;
-    { Loads the file when it exists. A file that is not valid JSON raises: better to stop than
-      to start over and import everything again. }
+    { Loads the file when it exists. A file that exists but is not what Save wrote (empty,
+      truncated, wrong content) raises EWorkerFileError naming it: better to stop than to start
+      over, and let the next write destroy it. }
     constructor Create(const APath: string);
     destructor Destroy; override;
     function IsSeen(const ShipmentId, UpdatedAt: string): Boolean;
@@ -57,6 +60,9 @@ type
     procedure AddWaiting(const ShipmentId: string);
     procedure RemoveWaiting(const ShipmentId: string);
     function IsWaiting(const ShipmentId: string): Boolean;
+    { A shipment that failed goes to the end, so a few that always fail cannot keep the others
+      from being looked at. }
+    procedure MoveWaitingToEnd(const ShipmentId: string);
     function WaitingIds: TArray<string>;
     function SeenCount: Integer;
     procedure Save;
@@ -75,39 +81,60 @@ begin
     Result := TJsonNode.NewString(FormatIso8601(Value));
 end;
 
-function CursorFromJson(Node: TJsonNode): TDateTime;
+{ null (none yet) or an ISO 8601 text; anything else is a damaged file. }
+function CursorFromJson(Root: TJsonNode; const Name: string): TDateTime;
+var
+  Member: TJsonNode;
 begin
   Result := 0;
-  if (Node <> nil) and (Node.Kind = jkString) then
-    if not TryParseIso8601(Node.AsString, Result) then
-      Result := 0;
+  Member := Root.Find(Name);
+  if Member = nil then
+    raise EJsonError.Create(ErrorText('"' + Name + '" is missing'));
+  if Member.Kind = jkNull then
+    Exit;
+  if (Member.Kind <> jkString) or not TryParseIso8601(Member.AsString, Result) then
+    raise EJsonError.Create(ErrorText('"' + Name + '" is not a date'));
 end;
 
 constructor TWorkerState.Create(const APath: string);
-var
-  Text: string;
-  Root, Seen: TJsonNode;
-  I: Integer;
 begin
   inherited Create;
   FPath := APath;
   FSeen := TObjectList<TSeenEntry>.Create(True);
   FWaiting := TObjectList<TSeenEntry>.Create(True);
-  Text := ReadTextFile(FPath);
-  if Text = '' then
-    Exit;
-  Root := TJsonNode.Parse(Text);
+  // Only a missing file is a first run.
+  if WorkerFileExists(FPath) then
+    try
+      Load;
+    except
+      on E: Exception do
+        RaiseBadFile(FPath, E);  // the destructor frees the lists
+    end;
+end;
+
+procedure TWorkerState.Load;
+var
+  Root, Seen, Waiting: TJsonNode;
+  I: Integer;
+begin
+  Root := TJsonNode.Parse(ReadTextFile(FPath));
   try
-    WorkCursor := CursorFromJson(Root.Find('work_cursor'));
-    DatesCursor := CursorFromJson(Root.Find('dates_cursor'));
-    Seen := Root.Find('seen');
-    if (Seen <> nil) and (Seen.Kind = jkObject) then
-      for I := 0 to Seen.Count - 1 do
+    if Root.Kind <> jkObject then
+      raise EJsonError.Create(ErrorText('an object was expected'));
+    WorkCursor := CursorFromJson(Root, 'work_cursor');
+    DatesCursor := CursorFromJson(Root, 'dates_cursor');
+    Seen := RequireMember(Root, 'seen', jkObject);
+    Waiting := RequireMember(Root, 'waiting', jkArray);
+    for I := 0 to Seen.Count - 1 do
+      if Seen.Items(I).Kind <> jkString then
+        raise EJsonError.Create(ErrorText('"seen" holds something that is not a date text'))
+      else
         MarkSeen(Seen.Names(I), Seen.Items(I).AsString);
-    Seen := Root.Find('waiting');
-    if (Seen <> nil) and (Seen.Kind = jkArray) then
-      for I := 0 to Seen.Count - 1 do
-        AddWaiting(Seen.Items(I).AsString);
+    for I := 0 to Waiting.Count - 1 do
+      if Waiting.Items(I).Kind <> jkString then
+        raise EJsonError.Create(ErrorText('"waiting" holds something that is not an id'))
+      else
+        AddWaiting(Waiting.Items(I).AsString);
   finally
     Root.Free;
   end;
@@ -179,16 +206,29 @@ begin
       FSeen.Delete(I);
 end;
 
+{ The waiting list keeps its order, so it is searched from the start (it is short). }
+function TWorkerState.WaitingIndex(const ShipmentId: string): Integer;
+var
+  I: Integer;
+begin
+  Result := -1;
+  for I := 0 to FWaiting.Count - 1 do
+    if FWaiting[I].ShipmentId = ShipmentId then
+    begin
+      Result := I;
+      Exit;
+    end;
+end;
+
 procedure TWorkerState.AddWaiting(const ShipmentId: string);
 var
-  Index: Integer;
   Entry: TSeenEntry;
 begin
-  if not IndexOfId(FWaiting, ShipmentId, Index) then
+  if WaitingIndex(ShipmentId) < 0 then
   begin
     Entry := TSeenEntry.Create;
     Entry.ShipmentId := ShipmentId;
-    FWaiting.Insert(Index, Entry);
+    FWaiting.Add(Entry);
   end;
 end;
 
@@ -196,15 +236,20 @@ procedure TWorkerState.RemoveWaiting(const ShipmentId: string);
 var
   Index: Integer;
 begin
-  if IndexOfId(FWaiting, ShipmentId, Index) then
+  Index := WaitingIndex(ShipmentId);
+  if Index >= 0 then
     FWaiting.Delete(Index);
 end;
 
 function TWorkerState.IsWaiting(const ShipmentId: string): Boolean;
-var
-  Index: Integer;
 begin
-  Result := IndexOfId(FWaiting, ShipmentId, Index);
+  Result := WaitingIndex(ShipmentId) >= 0;
+end;
+
+procedure TWorkerState.MoveWaitingToEnd(const ShipmentId: string);
+begin
+  RemoveWaiting(ShipmentId);
+  AddWaiting(ShipmentId);
 end;
 
 function TWorkerState.WaitingIds: TArray<string>;
