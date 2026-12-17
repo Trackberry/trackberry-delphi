@@ -42,6 +42,11 @@ uses
   {$ELSE}System.Classes{$IFDEF MSWINDOWS}, Winapi.Windows{$ENDIF}{$ENDIF},
   Trackberry.Runtime.Types;
 
+{$IFDEF FPC}{$IFDEF MSWINDOWS}
+const
+  MOVEFILE_WRITE_THROUGH = $8;  { not in Free Pascal 3.2's Windows unit }
+{$ENDIF}{$ENDIF}
+
 function WorkerFileExists(const Path: string): Boolean;
 begin
   Result := FileExists(Path);
