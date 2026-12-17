@@ -116,7 +116,7 @@ Shipment.Eta := EncodeDate(2026, 12, 24) + EncodeTime(8, 0, 0, 0);  // ToJson wr
 
 A text that is not an ISO 8601 date keeps its text, reads as 0 with `IsValid` False, and is written back unchanged. `FormatIso8601` and `TryParseIso8601` (unit `Trackberry.Runtime.Types`) convert for your own code.
 
-[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export. [`examples/VclDemo`](examples/VclDemo) is a small VCL window (Delphi only, not built in CI) that loads the shipments on a worker thread and shows reference, status and ETA; open `VclDemo.dproj` in Delphi.
+[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export. [`examples/ErpWorker`](examples/ErpWorker) is the same loop as a worker you can copy, with every case of it (a pending export after a crash, changes after import, validation errors, a dates poll, shipments that wait for confirmation) and offline tests; start there for a real integration. [`examples/VclDemo`](examples/VclDemo) is a small VCL window (Delphi only, not built in CI) that loads the shipments on a worker thread and shows reference, status and ETA; open `VclDemo.dproj` in Delphi.
 
 `upload_document` and `replace_document` take `multipart/form-data`, which the generator does not support yet, so they have no method here. Every other operation does.
 
@@ -194,15 +194,29 @@ The client retries on 429, 502, 503, 504, a connection failure or timeout, and a
 A `GET` is always retried. A write is retried only when it carries an `Idempotency-Key`, which makes the retry safe: the API answers a repeat with the first answer instead of doing the write twice. So the client gives every write a random UUID key, the same one for all its retries, unless you pass your own in the call's `Params`:
 
 ```pascal
-Params := TRecordErpExportParams.Create;
-try
-  // Your own key: the same import retried tomorrow is still recorded once.
-  Params.IdempotencyKey := 'export-' + Id + '-' + FiguresVersion;
-  Recorded := Client.ShipmentActions.RecordErpExport(Id, Body, Params);
-finally
-  Params.Free;
+// One key per operation, made ONCE when the job is created and stored with it (here a field of
+// the job). Every retry of that job, also after a restart, passes the same key.
+procedure TNoteJob.Send(Client: TTrackberryClient);
+var
+  Body: TAppendShipmentNoteRequest;
+  Params: TAppendShipmentNoteParams;
+  Notes: TShipmentNotes;
+begin
+  Body := TAppendShipmentNoteRequest.Create;
+  Params := TAppendShipmentNoteParams.Create;
+  try
+    Body.Text := Text;
+    Params.IdempotencyKey := Key;  // Key was set when the job was created, e.g. from a new GUID
+    Notes := Client.ShipmentNotes.AppendShipmentNote(ShipmentId, Body, Params);
+    Notes.Free;
+  finally
+    Params.Free;
+    Body.Free;
+  end;
 end;
 ```
+
+Do not make up a key for `RecordErpExport` from the shipment and the figures version (`export-<id>-<version>`). The API keeps the first answer to a key for 24 hours, errors included, so such a key would keep replaying `erp_not_ready` after a person confirmed the shipment, and would replay an old success when the figures go from A to B and back to A. `RecordErpExport` is safe to repeat as it is (an exported shipment answers the same), and the client already gives every call a key of its own for its own retries.
 
 Two operations handle the key their own way (shared by the organization's tokens, no `Idempotent-Replayed` header) and get no automatic key (`upload_document` does too, but has no method here yet): `TrackShipment` (the key is a required argument; an empty one raises `EArgumentException`) and `SimulateShipmentEvent`. Two more keep the key on the delivery they make, for 30 days: `SendWebhookTestEvent` and `RedeliverWebhookDelivery`. They do get an automatic key, which only makes their own retries safe. `SimulateShipmentEvent` without a key is sent once. A key reused with a different request raises an `ETrackberryIdempotencyError` with code `idempotency_key_reused`; an answer too large to keep raises one with code `idempotency_response_too_large` and the object's URL in `E.Location`.
 
@@ -369,7 +383,7 @@ src/runtime/             Trackberry.Runtime.* units: JSON, HTTP, retries, hashin
 src/generated/           Trackberry.Models and Trackberry.Api.<Section> (generated, never edited by hand)
 src/                     Trackberry.Client, Trackberry.Webhooks and Trackberry.ErpSync (hand-written)
 tests/                   unit tests with a fake transport, and the Prism smoke tests
-examples/                ErpPolling (compiled in CI) and VclDemo (Delphi only)
+examples/                ErpPolling and ErpWorker (compiled in CI) and VclDemo (Delphi only)
 packages/                the Lazarus (.lpk) and Delphi (.dpk) packages
 tools/DelphiCheck/       a program that compiles every Delphi-compilable unit, for the release check
 prism/                   the pinned Prism mock server

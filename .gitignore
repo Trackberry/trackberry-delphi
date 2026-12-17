@@ -16,3 +16,9 @@ build/
 .DS_Store
 node_modules/
 !examples/VclDemo/VclDemo.res
+
+# The ERP worker example's default files, written where it runs
+erp-worker-state.json
+erp-worker-state.json.tmp
+demo-erp.json
+demo-erp.json.tmp

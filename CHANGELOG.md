@@ -2,6 +2,11 @@
 
 Each entry names the API version the release pins; a release that moves the pin to a new API version says "breaking" at the top.
 
+## Unreleased
+
+- `examples/ErpWorker`: a reference ERP sync worker to copy (not part of the library). It runs the work poll and the dates poll against an ERP sandbox with a demo ERP kept in a JSON file, and covers a pending export after a crash, changes after import, validation errors reported in one call, shipments that wait for confirmation, and per-shipment failures that do not stop the rest. Tests in `tests/TestErpWorker.pas`.
+- Fix: `examples/ErpPolling.dpr` and the README passed a self-made `Idempotency-Key` (`export-<id>-<figures version>`) to `RecordErpExport`. Trackberry keeps the first answer to a key for 24 hours, errors included, so such a key replays an old `erp_not_ready` or an old success. The example now passes none (the client gives each call its own key for its retries), and the README says to make one key per operation and keep it with the job.
+
 ## 0.2.0 (2026-12-06)
 
 API version `2026-10-01`.
