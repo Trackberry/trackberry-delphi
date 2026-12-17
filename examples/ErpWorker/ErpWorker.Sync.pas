@@ -53,9 +53,10 @@ type
   { What one shipment came to in a work pass.
       soDone     finished (imported, reported, or nothing to do): remember it as seen.
       soWaiting  Trackberry is not ready for it yet, or it changed again while we imported it.
-                 It is listed again with a new updated_at, so it does not hold the cursor.
+                 It is kept in the waiting list and read again by id every pass.
       soRetry    something is off that may fix itself (the figures moved while we worked, a
-                 400 from the API): try again next pass, and keep the cursor where it is. }
+                 400 from the API): kept in the waiting list too, moved to its end. The pass
+                 is then not clean, but the cursor still advances. }
   TShipmentOutcome = (soDone, soWaiting, soRetry);
 
   { How erp_export ended, as far as the worker cares. }
@@ -537,8 +538,11 @@ begin
   ARecord := FErp.Find(Id);
   if ARecord <> nil then
   begin
-    Log(Id + ' still has ERP record ' + ARecord.ErpReference + ': check it by hand');
-    ARecord.Free;
+    try
+      Log(Id + ' still has ERP record ' + ARecord.ErpReference + ': check it by hand');
+    finally
+      ARecord.Free;
+    end;
   end;
 end;
 
@@ -731,9 +735,9 @@ begin
       xrExported:
         Result := soDone;
       xrChangedSinceExport:
-        Result := soWaiting;  // corrected while importing: listed again with a new updated_at
+        Result := soWaiting;  // corrected while importing: read again by id next pass
       xrNotReady:
-        Result := soWaiting;  // listed again once it is ready; the record stays Recorded = False
+        Result := soWaiting;  // read again by id until it is ready; the record stays Recorded = False
       xrUnknownVersion:
         Result := soRetry;
     end;

@@ -116,6 +116,7 @@ procedure TWorkerState.Load;
 var
   Root, Seen, Waiting: TJsonNode;
   I: Integer;
+  Stamp: TDateTime;
 begin
   Root := TJsonNode.Parse(ReadTextFile(FPath));
   try
@@ -126,8 +127,8 @@ begin
     Seen := RequireMember(Root, 'seen', jkObject);
     Waiting := RequireMember(Root, 'waiting', jkArray);
     for I := 0 to Seen.Count - 1 do
-      if Seen.Items(I).Kind <> jkString then
-        raise EJsonError.Create(ErrorText('"seen" holds something that is not a date text'))
+      if (Seen.Items(I).Kind <> jkString) or not TryParseIso8601(Seen.Items(I).AsString, Stamp) then
+        raise EJsonError.Create(ErrorText('"seen" holds something that is not a date'))
       else
         MarkSeen(Seen.Names(I), Seen.Items(I).AsString);
     for I := 0 to Waiting.Count - 1 do

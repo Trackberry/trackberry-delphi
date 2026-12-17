@@ -4,7 +4,7 @@ unit ErpWorker.DemoErp;
 { A stand-in ERP so the example runs with nothing installed: the records live in a JSON file,
   rewritten in one step after every change (so each write is one transaction: a crash leaves the
   file as it was or as it will be, never half of a record). Not for production: it reads the
-  whole file at start, keeps everything in memory and allows one process at a time.
+  whole file again on every call, keeps everything in memory and allows one process at a time.
 
   Its rules: a shipment whose supplier has no ERP code is unknown_supplier, a line with no
   article_code is unknown_article, and the ERP references run DEMO-0001, DEMO-0002, ... }
@@ -306,17 +306,6 @@ begin
   end;
 end;
 
-function JsonText(Node: TJsonNode; const Name: string): string;
-var
-  Member: TJsonNode;
-begin
-  Member := Node.Find(Name);
-  if (Member <> nil) and (Member.Kind = jkString) then
-    Result := Member.AsString
-  else
-    Result := '';
-end;
-
 { Memory always mirrors the file: every call starts by reading it again. So when a write fails
   half-way, the changes that were only in memory are gone with the next call, and the ERP never
   holds a record the file does not. }
@@ -338,16 +327,35 @@ begin
   Result := RequireMember(Node, Name, jkString).AsString;
 end;
 
+{ The number in DEMO-0007, or 0 for a reference of another shape. }
+function ReferenceNumber(const Reference: string): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  if Copy(Reference, 1, 5) <> 'DEMO-' then
+    Exit;
+  for I := 6 to Length(Reference) do
+    if (Reference[I] < '0') or (Reference[I] > '9') or (Result > 100000000) then
+    begin
+      Result := 0;
+      Exit;
+    end
+    else
+      Result := Result * 10 + Ord(Reference[I]) - Ord('0');
+end;
+
 procedure TDemoErp.Load;
 var
   Root, List, Item, Rows, Row: TJsonNode;
   Loaded: TErpRecord;
   Line: TErpLine;
-  I, J: Integer;
+  I, J, Highest: Integer;
 begin
   Root := TJsonNode.Parse(ReadTextFile(FPath));
   try
     FNext := Integer(RequireMember(Root, 'next', jkNumber).AsInt64);
+    Highest := 0;
     List := RequireMember(Root, 'records', jkArray);
     for I := 0 to List.Count - 1 do
     begin
@@ -355,7 +363,14 @@ begin
       Loaded := TErpRecord.Create;
       FRecords.Add(Loaded);
       Loaded.ShipmentId := Str(Item, 'shipment_id');
+      if Loaded.ShipmentId = '' then
+        raise EJsonError.Create(ErrorText('a record has an empty shipment_id'));
+      for J := 0 to FRecords.Count - 2 do
+        if FRecords[J].ShipmentId = Loaded.ShipmentId then
+          raise EJsonError.Create(ErrorText('shipment_id ' + Loaded.ShipmentId + ' appears twice'));
       Loaded.ErpReference := Str(Item, 'erp_reference');
+      if ReferenceNumber(Loaded.ErpReference) > Highest then
+        Highest := ReferenceNumber(Loaded.ErpReference);
       Loaded.FiguresVersion := Str(Item, 'figures_version');
       Loaded.SupplierCode := Str(Item, 'supplier_code');
       Loaded.Recorded := RequireMember(Item, 'recorded', jkBoolean).AsBoolean;
@@ -375,6 +390,9 @@ begin
         Line.BoxCount := RequireMember(Row, 'box_count', jkNumber).AsInt64;
       end;
     end;
+    if FNext <= Highest then
+      raise EJsonError.Create(ErrorText('next is ' + Int64ToText(FNext) + ' but DEMO-' +
+        Int64ToText(Highest) + ' is already in use'));
   finally
     Root.Free;
   end;

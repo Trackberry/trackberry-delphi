@@ -202,6 +202,10 @@ begin
     // server when testing.
     if Env('TRACKBERRY_BASE_URL') <> '' then
       Options.BaseUrl := Env('TRACKBERRY_BASE_URL');
+    // The client sleeps on a Retry-After before it tries again, and Ctrl+C cannot interrupt
+    // that sleep. Five seconds at most: a longer Retry-After ends the pass (the 429 is raised)
+    // and the next pass tries again.
+    Options.MaxRetryDelayMs := 5000;
     Client := TTrackberryClient.CreateWithOptions(Options);
   finally
     Options.Free;

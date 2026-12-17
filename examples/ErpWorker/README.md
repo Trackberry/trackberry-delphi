@@ -64,7 +64,7 @@ To start over, reset the sandbox's sample data in Trackberry AND delete both fil
 - One shipment never blocks the others: an error from Trackberry or from your `TErp` is logged with the shipment id and the shipment is tried again next pass, moved to the end of the list. The work cursor still advances when a pass finishes.
 - A pass ends early, with its cursor where it was, on: a failed list, a 429 that outlived the client's retries, or three shipments in a row failing with 5xx, timeouts or network failures (Trackberry is down, not the shipment). A 401 or 403 stops the worker.
 - `--once` exits 1 when a pass was cut short or a shipment failed. Waiting for confirmation and reported validation errors are not failures.
-- Ctrl+C or SIGTERM ends the pass before the next shipment and exits 0; a second signal ends the process at once.
+- Ctrl+C or SIGTERM ends the pass before the next shipment and exits 0; a second signal ends the process at once. The client waits at most 5 seconds on a Retry-After before it retries; a longer one ends the pass and the next pass tries again, so a stop never waits long.
 - A shipment read by id that was archived meanwhile is not imported, updated or exported: it is logged and, when the ERP has a record, flagged for a person. The same for one that Trackberry shows as exported when the ERP has no record of it.
 
 ## Limits
@@ -74,5 +74,5 @@ To start over, reset the sandbox's sample data in Trackberry AND delete both fil
 - A shipment that is deleted or archived after the import is not noticed by the polls. While a shipment waits for sign-off its dates are not refreshed; they catch up once it is exported.
 - Under explicit sign-off the ERP gets a correction before an admin confirms it. Agree with the customer whether `UpdateRecord` should wait for that.
 - Agree the goods-receipt rule with the customer: after goods receipt, show changed quantities to a person instead of overwriting them (see the comment on `UpdateRecord`).
-- The demo ERP reads its whole file at start and is not for production.
+- The demo ERP reads its whole file on every call and is not for production.
 - Writes are atomic against a crash of the process, not flushed against a power cut.

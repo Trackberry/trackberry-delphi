@@ -1719,6 +1719,17 @@ begin
   end;
 end;
 
+function ErpWith(const Next, IdA, RefA, IdB, RefB: string): string;
+  function Rec(const Id, Ref: string): string;
+  begin
+    Result := '{"shipment_id":"' + Id + '","erp_reference":"' + Ref + '","figures_version":"fv_1",' +
+      '"supplier_code":"S-1","recorded":true,"eta":"2026-12-20","etd":"2026-12-01",' +
+      '"origin_port":"ESVLC","destination_port":"NLRTM","lines":[]}';
+  end;
+begin
+  Result := '{' + Next + ',"records":[' + Rec(IdA, RefA) + ',' + Rec(IdB, RefB) + ']}';
+end;
+
 function ErpRaises(Rig: TRig; const Text: string): Boolean;
 var
   Again: TDemoErp;
@@ -1753,6 +1764,10 @@ begin
     Check(ErpRaises(Rig, '[]'), 'an array');
     Check(ErpRaises(Rig, '{}'), 'an empty object');
     Check(ErpRaises(Rig, '{"next":1,"records":[{}]}'), 'a record with nothing in it');
+    Check(ErpRaises(Rig, ErpWith('"next":3', 'shp_1', 'DEMO-0001', 'shp_1', 'DEMO-0002')), 'a duplicate shipment_id');
+    Check(ErpRaises(Rig, ErpWith('"next":3', '', 'DEMO-0001', 'shp_2', 'DEMO-0002')), 'an empty shipment_id');
+    Check(ErpRaises(Rig, ErpWith('"next":2', 'shp_1', 'DEMO-0001', 'shp_2', 'DEMO-0002')), 'next not above every number in use');
+    Check(StateRaises(Rig, '{"work_cursor":null,"dates_cursor":null,"seen":{"shp_1":"soon"},"waiting":[]}'), 'a seen value that is not a date');
     DeleteFile(Rig.StateFile);
     DeleteFile(Rig.ErpFile);
     Fresh := TWorkerState.Create(Rig.StateFile);
@@ -1895,7 +1910,7 @@ begin
   RunTest('erp worker: validation errors are reported together', TestValidationErrorsAreReportedTogether);
   RunTest('erp worker: the overlap, the cursor and seen', TestOverlapAndSeen);
   RunTest('erp worker: two pages', TestTwoPages);
-  RunTest('erp worker: a server error keeps the cursor', TestServerErrorDoesNotHoldTheCursor);
+  RunTest('erp worker: a server error does not hold the cursor', TestServerErrorDoesNotHoldTheCursor);
   RunTest('erp worker: not ready waits and comes back, keys are never reused', TestNotReadyWaitsAndComesBack);
   RunTest('erp worker: a 401 stops the worker', TestAuthenticationErrorStopsTheWorker);
   RunTest('erp worker: another 400 is retried next pass', TestOtherClientErrorsAreRetriedNextPass);
