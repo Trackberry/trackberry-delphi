@@ -4,6 +4,8 @@ Each entry names the API version the release pins; a release that moves the pin 
 
 ## Unreleased
 
+- ERP reservations: `ReserveShipmentForErp` sets a shipment aside before you enter it in the ERP, so that a second computer does not enter it too, and `ReleaseErpReservation` gives it back. `TRecordErpExportRequest` takes a `ReservationId`, which ends the reservation, and `TErpConsignment` and `TErpExport` have `Reservation`, the one that is open (`ReservationIsNull` when there is none). Reserving is optional.
+- Also regenerated from the API as it is now: a warehouse's receiving hours, time zone, delivery instructions, transit times and unloading mode, `empty_return` on the free time summary and `audience` on share links.
 - `examples/ErpWorker`: a reference ERP sync worker to copy (not part of the library). It runs the work poll and the dates poll against an ERP sandbox with a demo ERP kept in a JSON file, and covers a pending export after a crash, changes after import, validation errors reported in one call, shipments that wait for confirmation, and per-shipment failures that do not stop the rest. Tests in `tests/TestErpWorker.pas`.
 - Fix: `examples/ErpPolling.dpr` and the README passed a self-made `Idempotency-Key` (`export-<id>-<figures version>`) to `RecordErpExport`. Trackberry keeps the first answer to a key for 24 hours, errors included, so such a key replays an old `erp_not_ready` or an old success. The example now passes none (the client gives each call its own key for its retries), and the README says to make one key per operation and keep it with the job.
 

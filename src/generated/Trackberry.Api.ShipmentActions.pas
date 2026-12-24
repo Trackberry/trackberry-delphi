@@ -691,6 +691,86 @@ type
     property HasIdempotencyKey: Boolean read FHasIdempotencyKey write FHasIdempotencyKey;
   end;
 
+  /// <summary>Optional parameters of ReserveShipmentForErp; leave unset to omit.</summary>
+  TReserveShipmentForErpParams = class
+  private
+    FTrackberryVersion: string;
+    FHasTrackberryVersion: Boolean;
+    FIdempotencyKey: string;
+    FHasIdempotencyKey: Boolean;
+    procedure SetTrackberryVersion(const AValue: string);
+    procedure SetIdempotencyKey(const AValue: string);
+  public
+    /// <summary>
+    /// The API version to build this response for, for example 2026-10-01. Optional: without it the
+    /// organization's pinned version is used (and the organization is pinned to the latest version
+    /// on its first request without the header). Applies to this request only. An unpublished
+    /// version is a 400 with code invalid_version.
+    /// </summary>
+    property TrackberryVersion: string read FTrackberryVersion write SetTrackberryVersion;
+    /// <summary>True when TrackberryVersion has been set; only then is it sent.</summary>
+    property HasTrackberryVersion: Boolean read FHasTrackberryVersion write FHasTrackberryVersion;
+    /// <summary>
+    /// Optional. A key you generate for this request, such as a UUID, so that retrying it after a
+    /// timeout or a dropped connection does not do it twice. Send the same key with the same
+    /// request when you retry. For 24 hours, a request with a key this token already used gets the
+    /// first response again (same status and body) with the header Idempotent-Replayed: true and
+    /// the first request's id in Original-Request-Id, and nothing is done again. The same key with
+    /// a different request (another method, path, query, body, uploaded file or API version) is a
+    /// 400 with code idempotency_key_reused; while the first request is still running it is a 409
+    /// with code idempotency_key_in_progress. Responses kept are the successes and the 4xx errors
+    /// other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs
+    /// again, and so does a 400 that asks you to send the same request again later
+    /// (confirmation_too_soon). A response over 256 KB is not kept, and a retry gets a 409 with
+    /// code idempotency_response_too_large: read the object instead. Keys belong to the token:
+    /// another token's key never matches. 1 to 255 printable ASCII characters without spaces,
+    /// otherwise a 400 with code invalid_parameter.
+    /// </summary>
+    property IdempotencyKey: string read FIdempotencyKey write SetIdempotencyKey;
+    /// <summary>True when IdempotencyKey has been set; only then is it sent.</summary>
+    property HasIdempotencyKey: Boolean read FHasIdempotencyKey write FHasIdempotencyKey;
+  end;
+
+  /// <summary>Optional parameters of ReleaseErpReservation; leave unset to omit.</summary>
+  TReleaseErpReservationParams = class
+  private
+    FTrackberryVersion: string;
+    FHasTrackberryVersion: Boolean;
+    FIdempotencyKey: string;
+    FHasIdempotencyKey: Boolean;
+    procedure SetTrackberryVersion(const AValue: string);
+    procedure SetIdempotencyKey(const AValue: string);
+  public
+    /// <summary>
+    /// The API version to build this response for, for example 2026-10-01. Optional: without it the
+    /// organization's pinned version is used (and the organization is pinned to the latest version
+    /// on its first request without the header). Applies to this request only. An unpublished
+    /// version is a 400 with code invalid_version.
+    /// </summary>
+    property TrackberryVersion: string read FTrackberryVersion write SetTrackberryVersion;
+    /// <summary>True when TrackberryVersion has been set; only then is it sent.</summary>
+    property HasTrackberryVersion: Boolean read FHasTrackberryVersion write FHasTrackberryVersion;
+    /// <summary>
+    /// Optional. A key you generate for this request, such as a UUID, so that retrying it after a
+    /// timeout or a dropped connection does not do it twice. Send the same key with the same
+    /// request when you retry. For 24 hours, a request with a key this token already used gets the
+    /// first response again (same status and body) with the header Idempotent-Replayed: true and
+    /// the first request's id in Original-Request-Id, and nothing is done again. The same key with
+    /// a different request (another method, path, query, body, uploaded file or API version) is a
+    /// 400 with code idempotency_key_reused; while the first request is still running it is a 409
+    /// with code idempotency_key_in_progress. Responses kept are the successes and the 4xx errors
+    /// other than 409 and 429; after a 5xx, a 409 or a 429 the key is free and the retry runs
+    /// again, and so does a 400 that asks you to send the same request again later
+    /// (confirmation_too_soon). A response over 256 KB is not kept, and a retry gets a 409 with
+    /// code idempotency_response_too_large: read the object instead. Keys belong to the token:
+    /// another token's key never matches. 1 to 255 printable ASCII characters without spaces,
+    /// otherwise a 400 with code invalid_parameter.
+    /// </summary>
+    property IdempotencyKey: string read FIdempotencyKey write SetIdempotencyKey;
+    /// <summary>True when IdempotencyKey has been set; only then is it sent.</summary>
+    property HasIdempotencyKey: Boolean read FHasIdempotencyKey write FHasIdempotencyKey;
+  end;
+
   /// <summary>Optional parameters of RecordErpExport; leave unset to omit.</summary>
   TRecordErpExportParams = class
   private
@@ -1170,6 +1250,57 @@ type
     /// <param name="Params">Optional parameters; nil for none.</param>
     function WithdrawErpConfirmation(const ShipmentId: string;
       Params: TWithdrawErpConfirmationParams = nil): TErpConfirmation;
+    /// <summary>Set a shipment aside before entering it in the ERP</summary>
+    /// <remarks>
+    /// Use this when more than one computer, server or person could enter the same shipment in the
+    /// ERP. Reserve it first; only the caller that gets the 201 enters it. Then read
+    /// get_erp_consignment: its reservation.id must be yours, and its review_status and exported_at
+    /// say whether to create a record or update one. Read it again just before saving, and do not
+    /// save when the reservation is not yours any more (a person can release it), when somebody
+    /// else recorded an export meanwhile, or when figures_version changed. Write to the ERP, then
+    /// call record_erp_export with the reservation_id, which ends the reservation. When the ERP
+    /// does not have the shipment after all, call release_erp_reservation; report_erp_import_failed
+    /// does not release it. When you do not know whether the ERP saved the record, keep the
+    /// reservation until somebody has looked. It never expires, for that reason: a person can
+    /// release it on the shipment page in Trackberry. While it is open, the file for the ERP cannot
+    /// be downloaded in Trackberry either. Reserving is optional, and record_erp_export works
+    /// without it. Refusals, each a 400: already_reserved when somebody has the shipment, you
+    /// included (the message names the holder); already_exported when the ERP has it as it is now;
+    /// erp_not_ready when an import of it could not be recorded now, for the reasons
+    /// record_erp_export gives. A shipment that is erp_failed can be reserved, to try it again.
+    /// Send a new Idempotency-Key for each attempt, and the same one only to repeat a call...
+    /// </remarks>
+    /// <param name="ShipmentId">
+    /// The shipment id (shp_ prefix). An id from another organization, or with another prefix, is a
+    /// 404.
+    /// </param>
+    /// <param name="Body">The request body; the caller keeps ownership.</param>
+    /// <param name="Params">Optional parameters; nil for none.</param>
+    function ReserveShipmentForErp(const ShipmentId: string;
+      Body: TReserveShipmentForErpRequest;
+      Params: TReserveShipmentForErpParams = nil): TErpReservation;
+    /// <summary>Release a shipment that was set aside for the ERP</summary>
+    /// <remarks>
+    /// Use this when a shipment you reserved is not in the ERP and will not be entered now: the
+    /// person cancelled, or the ERP refused it. Another caller can then reserve it. Do not use it
+    /// when the ERP may have saved the record: look first, since releasing lets the shipment be
+    /// entered again. After record_erp_export there is nothing to release. Safe to repeat: a
+    /// reservation already released is the same answer, and one somebody else took since is not
+    /// touched. Any member who can write may release any reservation of the shipment. Needs the
+    /// write scope. Recorded in the audit log as shipment.erp_reservation_released.
+    /// </remarks>
+    /// <param name="ShipmentId">
+    /// The shipment id (shp_ prefix). An id from another organization, or with another prefix, is a
+    /// 404.
+    /// </param>
+    /// <param name="ReservationId">
+    /// The reservation's id (erv_ prefix), as reserve_shipment_for_erp or get_erp_consignment gave
+    /// it.
+    /// </param>
+    /// <param name="Params">Optional parameters; nil for none.</param>
+    function ReleaseErpReservation(const ShipmentId: string;
+      const ReservationId: string;
+      Params: TReleaseErpReservationParams = nil): TErpReservation;
     /// <summary>Record that the ERP imported a shipment</summary>
     /// <remarks>
     /// Use this when an ERP integration has imported a shipment, to mark it exported as downloading
@@ -1493,6 +1624,34 @@ begin
 end;
 
 procedure TWithdrawErpConfirmationParams.SetIdempotencyKey(const AValue: string);
+begin
+  FIdempotencyKey := AValue;
+  FHasIdempotencyKey := True;
+end;
+
+{ TReserveShipmentForErpParams }
+
+procedure TReserveShipmentForErpParams.SetTrackberryVersion(const AValue: string);
+begin
+  FTrackberryVersion := AValue;
+  FHasTrackberryVersion := True;
+end;
+
+procedure TReserveShipmentForErpParams.SetIdempotencyKey(const AValue: string);
+begin
+  FIdempotencyKey := AValue;
+  FHasIdempotencyKey := True;
+end;
+
+{ TReleaseErpReservationParams }
+
+procedure TReleaseErpReservationParams.SetTrackberryVersion(const AValue: string);
+begin
+  FTrackberryVersion := AValue;
+  FHasTrackberryVersion := True;
+end;
+
+procedure TReleaseErpReservationParams.SetIdempotencyKey(const AValue: string);
 begin
   FIdempotencyKey := AValue;
   FHasIdempotencyKey := True;
@@ -2072,6 +2231,72 @@ begin
   end;
   try
     Result := TErpConfirmation.FromJson(LJson);
+  finally
+    LJson.Free;
+  end;
+end;
+
+function TTrackberryShipmentActionsApi.ReserveShipmentForErp(const ShipmentId: string;
+  Body: TReserveShipmentForErpRequest;
+  Params: TReserveShipmentForErpParams): TErpReservation;
+var
+  LPath: string;
+  LExtra: Trackberry.Runtime.Http.THttpHeaders;
+  LBody: Trackberry.Runtime.Json.TJsonNode;
+  LJson: Trackberry.Runtime.Json.TJsonNode;
+begin
+  LPath := '/shipments/' + Trackberry.Runtime.Client.EncodePathSegment(ShipmentId) + '/erp_reservations';
+  LExtra := Trackberry.Runtime.Http.THttpHeaders.Create;
+  try
+    if Params <> nil then
+    begin
+      if Params.HasTrackberryVersion then
+        LExtra.SetValue('Trackberry-Version', Params.TrackberryVersion);
+      if Params.HasIdempotencyKey then
+        LExtra.SetValue('Idempotency-Key', Params.IdempotencyKey);
+    end;
+    LBody := nil;
+    if Body <> nil then
+      LBody := Body.ToJson;
+    try
+      LJson := FClient.SendJson('POST', LPath, LBody, LExtra);
+    finally
+      LBody.Free;
+    end;
+  finally
+    LExtra.Free;
+  end;
+  try
+    Result := TErpReservation.FromJson(LJson);
+  finally
+    LJson.Free;
+  end;
+end;
+
+function TTrackberryShipmentActionsApi.ReleaseErpReservation(const ShipmentId: string;
+  const ReservationId: string;
+  Params: TReleaseErpReservationParams): TErpReservation;
+var
+  LPath: string;
+  LExtra: Trackberry.Runtime.Http.THttpHeaders;
+  LJson: Trackberry.Runtime.Json.TJsonNode;
+begin
+  LPath := '/shipments/' + Trackberry.Runtime.Client.EncodePathSegment(ShipmentId) + '/erp_reservations/' + Trackberry.Runtime.Client.EncodePathSegment(ReservationId);
+  LExtra := Trackberry.Runtime.Http.THttpHeaders.Create;
+  try
+    if Params <> nil then
+    begin
+      if Params.HasTrackberryVersion then
+        LExtra.SetValue('Trackberry-Version', Params.TrackberryVersion);
+      if Params.HasIdempotencyKey then
+        LExtra.SetValue('Idempotency-Key', Params.IdempotencyKey);
+    end;
+    LJson := FClient.SendJson('DELETE', LPath, nil, LExtra);
+  finally
+    LExtra.Free;
+  end;
+  try
+    Result := TErpReservation.FromJson(LJson);
   finally
     LJson.Free;
   end;
