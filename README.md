@@ -116,7 +116,41 @@ Shipment.Eta := EncodeDate(2026, 12, 24) + EncodeTime(8, 0, 0, 0);  // ToJson wr
 
 A text that is not an ISO 8601 date keeps its text, reads as 0 with `IsValid` False, and is written back unchanged. `FormatIso8601` and `TryParseIso8601` (unit `Trackberry.Runtime.Types`) convert for your own code.
 
-[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export. [`examples/ErpWorker`](examples/ErpWorker) is the same loop as a worker you can copy, with every case of it (a pending export after a crash, changes after import, validation errors, a dates poll, shipments that wait for confirmation) and offline tests; start there for a real integration. [`examples/VclDemo`](examples/VclDemo) is a small VCL window (Delphi only, not built in CI) that loads the shipments on a worker thread and shows reference, status and ETA; open `VclDemo.dproj` in Delphi.
+### Reserving a shipment for the ERP
+
+If the import runs in more than one place, reserve the shipment before you read its consignment. Only the caller that gets an answer enters it. The others get an `ETrackberryInvalidRequestError`: `already_reserved` while somebody has it, `already_exported` once the import is recorded. Do not enter the shipment on any error.
+
+```pascal
+Body := TReserveShipmentForErpRequest.Create;
+Params := TReserveShipmentForErpParams.Create;
+try
+  Body.Holder := 'OFFICE-PC-2';         // shown to people, and to whoever tries next
+  Params.IdempotencyKey := AttemptKey;  // a new GUID for this attempt, stored before the call
+  Reservation := Client.ShipmentActions.ReserveShipmentForErp(ShipmentId, Body, Params);
+  try
+    ReservationId := Reservation.Id;
+  finally
+    Reservation.Free;
+  end;
+finally
+  Params.Free;
+  Body.Free;
+end;
+```
+
+Then:
+
+1. Read the consignment. `ReservationIsNull` must be False and `Reservation.Id` yours, and its review status and exported date say whether to create a record in the ERP or update one.
+2. Read it again just before saving. Do not save when the reservation is not yours any more (a person can release it in Trackberry), when somebody else recorded an export, or when the figures version changed.
+3. Save in the ERP and record the export with `Body.ReservationId` set, which ends the reservation. If the export's answer still has a reservation, somebody else is entering the shipment too.
+
+When the ERP does not have the shipment after all, call `ReleaseErpReservation(ShipmentId, ReservationId)`. When you do not know whether the ERP saved it, keep the reservation until somebody has looked: it does not run out.
+
+Make a new idempotency key for each attempt, store it before the call, and send it again only to repeat a call whose answer was lost, for example after a crash. Without it, the next run is refused with `already_reserved` by its own reservation. Never build the key from the shipment: two computers with the same key would both get an answer. When a repeat is refused with `reservation_ended`, look in the ERP before you reserve again with a new key.
+
+### Examples
+
+[`examples/ErpPolling.dpr`](examples/ErpPolling.dpr) is an ERP import loop as a program: it lists the shipments ready for the ERP, reads each one as an ERP consignment, and records the export. [`examples/ErpWorker`](examples/ErpWorker) is the same loop as a worker you can copy, with every case of it (a pending export after a crash, changes after import, validation errors, a dates poll, shipments that wait for confirmation) and offline tests; start there for a real integration. Neither reserves shipments: run one copy, or add the reservation. [`examples/VclDemo`](examples/VclDemo) is a small VCL window (Delphi only, not built in CI) that loads the shipments on a worker thread and shows reference, status and ETA; open `VclDemo.dproj` in Delphi.
 
 `upload_document` and `replace_document` take `multipart/form-data`, which the generator does not support yet, so they have no method here. Every other operation does.
 

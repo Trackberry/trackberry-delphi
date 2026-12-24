@@ -187,13 +187,20 @@ type
   TErpImportRetryNextStep = (eirnsUnknown, eirnsImport, eirnsUpdate, eirnsNone, eirnsWait);
 
   /// <summary>
+  /// How it ended: released through the API, cleared by a person on the shipment page, exported
+  /// when its holder recorded the import, or merged when the shipment was merged into one that was
+  /// reserved too. Null while it is open.
+  /// </summary>
+  TErpReservationReleaseReason = (errrUnknown, errrReleased, errrCleared, errrExported, errrMerged);
+
+  /// <summary>
   /// A stable machine-readable reason. Branch on this. An endpoint's description names the codes
   /// particular to it; x-enumDescriptions says what each one means. New codes may be added, so
   /// treat an unknown one by its HTTP status and type.
   /// </summary>
   TErrorErrorCode = (
     eecUnknown, eecAdminRequired, eecAliasTaken, eecAlreadyExported, eecAlreadyRequested,
-    eecAlreadyRunning, eecAlreadySent, eecAmbiguousContainer, eecAmbiguousLabel,
+    eecAlreadyReserved, eecAlreadyRunning, eecAlreadySent, eecAmbiguousContainer, eecAmbiguousLabel,
     eecAmbiguousReference, eecBasisWithoutDays, eecBeforeDeparture, eecBillingBlocked,
     eecBoxesAllocated, eecBoxesPreallocated, eecBusy, eecCannotApply, eecCannotMarkArrived,
     eecCannotMarkInWarehouse, eecCatalogueNotArticleSource, eecClaimPackNotReady, eecCompanyExists,
@@ -218,13 +225,14 @@ type
     eecPreviewChanged, eecProduceMismatch, eecProductCatalogueDisabled, eecProductDiscontinued,
     eecProductExists, eecProductNotFound, eecRaceLost, eecRateLimited, eecReadOnlyMember,
     eecReextractRateLimited, eecReferenceExists, eecReferenceTaken, eecRefreshTooSoon,
-    eecResourceMissing, eecRevokeNotAllowed, eecRuleInvalid, eecSandboxOnly, eecSandboxUnavailable,
-    eecScanBlocked, eecSharedDocument, eecShipmentFrozen, eecShipmentFull, eecShipmentInWarehouse,
-    eecShipmentIsACopy, eecSimulationInProgress, eecSimulationRateLimited, eecSuggestionDismissed,
-    eecTokenExpired, eecTooManyPendingPacks, eecUnknownCategory, eecUnknownFiguresVersion,
-    eecUnknownParameter, eecUnknownPort, eecUnknownSupplier, eecUnreadableGoodsReceipt,
-    eecUnsupportedFileType, eecUseTransportReferenceEndpoint, eecVesselRateLimited,
-    eecWarehouseArchived, eecWebhookEndpointDisabled, eecWebhookRateLimited, eecWouldMerge);
+    eecReservationEnded, eecResourceMissing, eecRevokeNotAllowed, eecRuleInvalid, eecSandboxOnly,
+    eecSandboxUnavailable, eecScanBlocked, eecSharedDocument, eecShipmentFrozen, eecShipmentFull,
+    eecShipmentInWarehouse, eecShipmentIsACopy, eecSimulationInProgress, eecSimulationRateLimited,
+    eecSuggestionDismissed, eecTokenExpired, eecTooManyPendingPacks, eecUnknownCategory,
+    eecUnknownFiguresVersion, eecUnknownParameter, eecUnknownPort, eecUnknownSupplier,
+    eecUnreadableGoodsReceipt, eecUnsupportedFileType, eecUseTransportReferenceEndpoint,
+    eecVesselRateLimited, eecWarehouseArchived, eecWebhookEndpointDisabled, eecWebhookRateLimited,
+    eecWouldMerge);
 
   /// <summary>The broad class of the error.</summary>
   TErrorErrorType = (
@@ -518,6 +526,13 @@ type
   /// </summary>
   TSetDocumentRelevanceRequestRelevance = (sdrrrUnknown, sdrrrFiled, sdrrrReferenceOnly);
 
+  /// <summary>
+  /// Who the link is for. A trucker link also shows the warehouse's address, receiving hours and
+  /// delivery instructions, and lists no documents. Trucker links are made in Trackberry; the API
+  /// makes customer links.
+  /// </summary>
+  TShareLinkAudience = (slaUnknown, slaCustomer, slaTrucker);
+
   /// <summary>The temperature regime of the cargo. Null when not yet known.</summary>
   TShipmentCargoType = (sctUnknown, sctAmbient, sctReefer, sctFrozen);
 
@@ -707,6 +722,12 @@ type
     wddwUnknown, wddwMon, wddwTue, wddwWed, wddwThu, wddwFri, wddwSat, wddwSun);
 
   /// <summary>
+  /// live when the truck waits and takes the empty back the same day, drop when the container is
+  /// left and the empty collected later. Null when not set.
+  /// </summary>
+  TWarehouseUnloadingMode = (wumUnknown, wumLive, wumDrop);
+
+  /// <summary>
   /// pending while attempts remain; succeeded once the endpoint answered a 2xx; failed once the
   /// attempts ran out, or the endpoint was disabled.
   /// </summary>
@@ -800,6 +821,7 @@ type
   TErpConsignmentLine = class;
   TErpConsignmentGroup = class;
   TErpImportError = class;
+  TErpReservation = class;
   TErpImportReport = class;
   TErpImportRetry = class;
   TSandboxSimulation = class;
@@ -830,6 +852,8 @@ type
   TFreeTimeTariffRules = class;
   TFreeTimeTariffNotCovered = class;
   TFreeTimeTariffIncluded = class;
+  TWarehouseTransitTimes = class;
+  TWarehouseDeliveryInstructions = class;
   TShipmentMapDataRouteSegments = class;
   TShipmentMapDataPositionTrail = class;
   TTrackingEventLocation = class;
@@ -837,6 +861,7 @@ type
   TTrackingEventPosition = class;
   TFreeTimeSummaryCollectBySkipped = class;
   TFreeTimeSummaryDaysOff = class;
+  TFreeTimeSummaryEmptyReturn = class;
   TExpectedCostsContainers = class;
   TPackingListTotals = class;
   TProductSupplierReferences = class;
@@ -895,6 +920,7 @@ type
   TMarkShipmentArrivedRequest = class;
   TFollowShipmentVesselRequest = class;
   TRecordCfsReleaseRequest = class;
+  TReserveShipmentForErpRequest = class;
   TRecordErpExportRequest = class;
   TReportErpImportFailedRequest = class;
   TSimulateShipmentEventRequest = class;
@@ -950,6 +976,7 @@ type
   TTrackShipmentResponseChecks = class;
   TUpdateShipmentFreeTimeResponseCollectBySkipped = class;
   TUpdateShipmentFreeTimeResponseDaysOff = class;
+  TUpdateShipmentFreeTimeResponseEmptyReturn = class;
   TStartShipmentTrackingResponseCarrier = class;
   TStartShipmentTrackingResponseTracking = class;
   TStartShipmentTrackingResponseParties = class;
@@ -2379,6 +2406,9 @@ type
     FHasId: Boolean;
     FShipmentId: string;
     FHasShipmentId: Boolean;
+    FAudience: TShareLinkAudience;
+    FHasAudience: Boolean;
+    FAudienceText: string;
     FCustomerReference: string;
     FHasCustomerReference: Boolean;
     FLabel_: string;
@@ -2404,6 +2434,8 @@ type
     procedure SetObject_(const AValue: string);
     procedure SetId(const AValue: string);
     procedure SetShipmentId(const AValue: string);
+    procedure SetAudience(AValue: TShareLinkAudience);
+    procedure SetAudienceText(const AValue: string);
     procedure SetCustomerReference(const AValue: string);
     procedure SetLabel_(const AValue: string);
     procedure SetLabel_IsNull(AValue: Boolean);
@@ -2434,6 +2466,19 @@ type
     property ShipmentId: string read FShipmentId write SetShipmentId;
     /// <summary>True when ShipmentId was read or set; only then is it written.</summary>
     property HasShipmentId: Boolean read FHasShipmentId write FHasShipmentId;
+    /// <summary>
+    /// Who the link is for. A trucker link also shows the warehouse's address, receiving hours and
+    /// delivery instructions, and lists no documents. Trucker links are made in Trackberry; the API
+    /// makes customer links.
+    /// </summary>
+    property Audience: TShareLinkAudience read FAudience write SetAudience;
+    /// <summary>True when Audience was read or set; only then is it written.</summary>
+    property HasAudience: Boolean read FHasAudience write FHasAudience;
+    /// <summary>
+    /// The JSON text of Audience, as received. A value the enumeration does not know reads as
+    /// slaUnknown in Audience and stays readable (and round-trips) here.
+    /// </summary>
+    property AudienceText: string read FAudienceText write SetAudienceText;
     /// <summary>The customer's own reference for the order, as shown to the customer.</summary>
     property CustomerReference: string read FCustomerReference write SetCustomerReference;
     /// <summary>True when CustomerReference was read or set; only then is it written.</summary>
@@ -6874,8 +6919,7 @@ type
 
   /// <summary>
   /// The importer's own site, where containers are delivered. It exists so the dates Trackberry
-  /// promises skip the days nobody is there to receive the goods. Opening hours are not recorded,
-  /// only the weekdays it opens.
+  /// promises skip the days nobody is there to receive the goods.
   /// </summary>
   TWarehouse = class(TObject)
   protected
@@ -6907,6 +6951,24 @@ type
     FHasEffectiveHolidayRegion: Boolean;
     FTruckersCollectOnSaturday: Boolean;
     FHasTruckersCollectOnSaturday: Boolean;
+    FTimezone: string;
+    FHasTimezone: Boolean;
+    FTimezoneIsNull: Boolean;
+    FEffectiveTimezone: string;
+    FHasEffectiveTimezone: Boolean;
+    FReceivingWindows: Trackberry.Runtime.Json.TJsonNode;
+    FHasReceivingWindows: Boolean;
+    FTransitTimes: TObjectList<TWarehouseTransitTimes>;
+    FHasTransitTimes: Boolean;
+    FUnloadingMode: TWarehouseUnloadingMode;
+    FHasUnloadingMode: Boolean;
+    FUnloadingModeText: string;
+    FUnloadingModeIsNull: Boolean;
+    FEmptyCollectionDays: Int64;
+    FHasEmptyCollectionDays: Boolean;
+    FEmptyCollectionDaysIsNull: Boolean;
+    FDeliveryInstructions: TWarehouseDeliveryInstructions;
+    FHasDeliveryInstructions: Boolean;
     FErpCode: string;
     FHasErpCode: Boolean;
     FErpCodeIsNull: Boolean;
@@ -6931,6 +6993,17 @@ type
     procedure SetHolidayRegionIsNull(AValue: Boolean);
     procedure SetEffectiveHolidayRegion(const AValue: string);
     procedure SetTruckersCollectOnSaturday(AValue: Boolean);
+    procedure SetTimezone(const AValue: string);
+    procedure SetTimezoneIsNull(AValue: Boolean);
+    procedure SetEffectiveTimezone(const AValue: string);
+    procedure SetReceivingWindows(AValue: Trackberry.Runtime.Json.TJsonNode);
+    procedure SetTransitTimes(AValue: TObjectList<TWarehouseTransitTimes>);
+    procedure SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+    procedure SetUnloadingModeText(const AValue: string);
+    procedure SetUnloadingModeIsNull(AValue: Boolean);
+    procedure SetEmptyCollectionDays(AValue: Int64);
+    procedure SetEmptyCollectionDaysIsNull(AValue: Boolean);
+    procedure SetDeliveryInstructions(AValue: TWarehouseDeliveryInstructions);
     procedure SetErpCode(const AValue: string);
     procedure SetErpCodeIsNull(AValue: Boolean);
     procedure SetLocated(AValue: Boolean);
@@ -7011,6 +7084,62 @@ type
     /// True when TruckersCollectOnSaturday was read or set; only then is it written.
     /// </summary>
     property HasTruckersCollectOnSaturday: Boolean read FHasTruckersCollectOnSaturday write FHasTruckersCollectOnSaturday;
+    /// <summary>
+    /// The IANA time zone someone chose for this warehouse, such as Europe/Berlin. Null when none
+    /// was chosen.
+    /// </summary>
+    property Timezone: string read FTimezone write SetTimezone;
+    /// <summary>True when Timezone was read or set; only then is it written.</summary>
+    property HasTimezone: Boolean read FHasTimezone write FHasTimezone;
+    /// <summary>True when the JSON value of Timezone is null.</summary>
+    property TimezoneIsNull: Boolean read FTimezoneIsNull write SetTimezoneIsNull;
+    /// <summary>
+    /// The time zone receiving_windows are in, the chosen timezone, else the one its address is in,
+    /// else UTC.
+    /// </summary>
+    property EffectiveTimezone: string read FEffectiveTimezone write SetEffectiveTimezone;
+    /// <summary>True when EffectiveTimezone was read or set; only then is it written.</summary>
+    property HasEffectiveTimezone: Boolean read FHasEffectiveTimezone write FHasEffectiveTimezone;
+    /// <summary>
+    /// The hours trucks are received, by weekday (mon to sun), in effective_timezone. Each window
+    /// is a pair of times, from and to. The end of a day's last window is the cut-off, and a truck
+    /// arriving later counts as the next usable day. A weekday that is missing has no hours on
+    /// record; whether it is open is in open_days.
+    /// </summary>
+    property ReceivingWindows: Trackberry.Runtime.Json.TJsonNode read FReceivingWindows write SetReceivingWindows;
+    /// <summary>True when ReceivingWindows was read or set; only then is it written.</summary>
+    property HasReceivingWindows: Boolean read FHasReceivingWindows write FHasReceivingWindows;
+    /// <summary>
+    /// How many usable days a container takes from a port to this warehouse, one entry per port
+    /// that has its own. Any other port takes the organization's setting.
+    /// </summary>
+    property TransitTimes: TObjectList<TWarehouseTransitTimes> read FTransitTimes write SetTransitTimes;
+    /// <summary>True when TransitTimes was read or set; only then is it written.</summary>
+    property HasTransitTimes: Boolean read FHasTransitTimes write FHasTransitTimes;
+    /// <summary>
+    /// live when the truck waits and takes the empty back the same day, drop when the container is
+    /// left and the empty collected later. Null when not set.
+    /// </summary>
+    property UnloadingMode: TWarehouseUnloadingMode read FUnloadingMode write SetUnloadingMode;
+    /// <summary>True when UnloadingMode was read or set; only then is it written.</summary>
+    property HasUnloadingMode: Boolean read FHasUnloadingMode write FHasUnloadingMode;
+    /// <summary>
+    /// The JSON text of UnloadingMode, as received. A value the enumeration does not know reads as
+    /// wumUnknown in UnloadingMode and stays readable (and round-trips) here.
+    /// </summary>
+    property UnloadingModeText: string read FUnloadingModeText write SetUnloadingModeText;
+    /// <summary>True when the JSON value of UnloadingMode is null.</summary>
+    property UnloadingModeIsNull: Boolean read FUnloadingModeIsNull write SetUnloadingModeIsNull;
+    /// <summary>With drop, the usable days until the empty is collected. Null otherwise.</summary>
+    property EmptyCollectionDays: Int64 read FEmptyCollectionDays write SetEmptyCollectionDays;
+    /// <summary>True when EmptyCollectionDays was read or set; only then is it written.</summary>
+    property HasEmptyCollectionDays: Boolean read FHasEmptyCollectionDays write FHasEmptyCollectionDays;
+    /// <summary>True when the JSON value of EmptyCollectionDays is null.</summary>
+    property EmptyCollectionDaysIsNull: Boolean read FEmptyCollectionDaysIsNull write SetEmptyCollectionDaysIsNull;
+    /// <summary>What truckers are told, on trucker links only.</summary>
+    property DeliveryInstructions: TWarehouseDeliveryInstructions read FDeliveryInstructions write SetDeliveryInstructions;
+    /// <summary>True when DeliveryInstructions was read or set; only then is it written.</summary>
+    property HasDeliveryInstructions: Boolean read FHasDeliveryInstructions write FHasDeliveryInstructions;
     /// <summary>The warehouse's code in the organization's ERP. Null when none was set.</summary>
     property ErpCode: string read FErpCode write SetErpCode;
     /// <summary>True when ErpCode was read or set; only then is it written.</summary>
@@ -8032,6 +8161,9 @@ type
     FDaysOff: TFreeTimeSummaryDaysOff;
     FHasDaysOff: Boolean;
     FDaysOffIsNull: Boolean;
+    FEmptyReturn: TFreeTimeSummaryEmptyReturn;
+    FHasEmptyReturn: Boolean;
+    FEmptyReturnIsNull: Boolean;
     FExpectedCosts: TExpectedCosts;
     FHasExpectedCosts: Boolean;
     FExpectedCostsIsNull: Boolean;
@@ -8057,6 +8189,8 @@ type
     procedure SetCollectBySkippedIsNull(AValue: Boolean);
     procedure SetDaysOff(AValue: TFreeTimeSummaryDaysOff);
     procedure SetDaysOffIsNull(AValue: Boolean);
+    procedure SetEmptyReturn(AValue: TFreeTimeSummaryEmptyReturn);
+    procedure SetEmptyReturnIsNull(AValue: Boolean);
     procedure SetExpectedCosts(AValue: TExpectedCosts);
     procedure SetExpectedCostsIsNull(AValue: Boolean);
     function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
@@ -8181,6 +8315,16 @@ type
     property HasDaysOff: Boolean read FHasDaysOff write FHasDaysOff;
     /// <summary>True when the JSON value of DaysOff is null.</summary>
     property DaysOffIsNull: Boolean read FDaysOffIsNull write SetDaysOffIsNull;
+    /// <summary>
+    /// When the container of the running detention clock is likely to be back empty, by how the
+    /// warehouse unloads (unloading_mode). An estimate. Null when the warehouse has no unloading
+    /// mode or no detention clock runs.
+    /// </summary>
+    property EmptyReturn: TFreeTimeSummaryEmptyReturn read FEmptyReturn write SetEmptyReturn;
+    /// <summary>True when EmptyReturn was read or set; only then is it written.</summary>
+    property HasEmptyReturn: Boolean read FHasEmptyReturn write FHasEmptyReturn;
+    /// <summary>True when the JSON value of EmptyReturn is null.</summary>
+    property EmptyReturnIsNull: Boolean read FEmptyReturnIsNull write SetEmptyReturnIsNull;
     /// <summary>
     /// What the shipment's demurrage, detention, storage and reefer plug-in are expected to cost,
     /// per container, from the carrier's published tariff, the organization's own terms and the
@@ -9668,7 +9812,10 @@ type
     property HasPackFormat: Boolean read FHasPackFormat write FHasPackFormat;
     /// <summary>True when the JSON value of PackFormat is null.</summary>
     property PackFormatIsNull: Boolean read FPackFormatIsNull write SetPackFormatIsNull;
-    /// <summary>The brand or label printed on the packaging.</summary>
+    /// <summary>
+    /// The brand or label printed on the packaging, in the spelling of the organization's brand
+    /// list when that knows it.
+    /// </summary>
     property Label_: string read FLabel_ write SetLabel_;
     /// <summary>True when Label_ was read or set; only then is it written.</summary>
     property HasLabel_: Boolean read FHasLabel_ write FHasLabel_;
@@ -11884,6 +12031,9 @@ type
     FExportedAtText: string;
     FExportedAtIsValid: Boolean;
     FExportedAtIsNull: Boolean;
+    FReservation: TErpReservation;
+    FHasReservation: Boolean;
+    FReservationIsNull: Boolean;
     FFiguresVersion: string;
     FHasFiguresVersion: Boolean;
     FTransportReference: string;
@@ -11927,6 +12077,8 @@ type
     procedure SetExportedAt(AValue: TDateTime);
     procedure SetExportedAtText(const AValue: string);
     procedure SetExportedAtIsNull(AValue: Boolean);
+    procedure SetReservation(AValue: TErpReservation);
+    procedure SetReservationIsNull(AValue: Boolean);
     procedure SetFiguresVersion(const AValue: string);
     procedure SetTransportReference(const AValue: string);
     procedure SetTransportReferenceIsNull(AValue: Boolean);
@@ -11990,6 +12142,15 @@ type
     property ExportedAtIsValid: Boolean read FExportedAtIsValid;
     /// <summary>True when the JSON value of ExportedAt is null.</summary>
     property ExportedAtIsNull: Boolean read FExportedAtIsNull write SetExportedAtIsNull;
+    /// <summary>
+    /// Who is entering the shipment in the ERP right now (reserve_shipment_for_erp). Null when
+    /// nobody is. Not part of figures_version.
+    /// </summary>
+    property Reservation: TErpReservation read FReservation write SetReservation;
+    /// <summary>True when Reservation was read or set; only then is it written.</summary>
+    property HasReservation: Boolean read FHasReservation write FHasReservation;
+    /// <summary>True when the JSON value of Reservation is null.</summary>
+    property ReservationIsNull: Boolean read FReservationIsNull write SetReservationIsNull;
     /// <summary>
     /// The version of the figures this response gives. Send it back unchanged with
     /// record_erp_export once the ERP has imported them, so Trackberry records the figures the ERP
@@ -12382,7 +12543,10 @@ type
     property HasPackFormat: Boolean read FHasPackFormat write FHasPackFormat;
     /// <summary>True when the JSON value of PackFormat is null.</summary>
     property PackFormatIsNull: Boolean read FPackFormatIsNull write SetPackFormatIsNull;
-    /// <summary>The brand or label printed on the box, as the packing list gives it.</summary>
+    /// <summary>
+    /// The brand or label printed on the box, in the spelling of the organization's brand list when
+    /// that knows it, otherwise as the packing list gives it.
+    /// </summary>
     property Brand: string read FBrand write SetBrand;
     /// <summary>True when Brand was read or set; only then is it written.</summary>
     property HasBrand: Boolean read FHasBrand write FHasBrand;
@@ -12771,7 +12935,10 @@ type
     property HasPackFormat: Boolean read FHasPackFormat write FHasPackFormat;
     /// <summary>True when the JSON value of PackFormat is null.</summary>
     property PackFormatIsNull: Boolean read FPackFormatIsNull write SetPackFormatIsNull;
-    /// <summary>The brand or label printed on the box, as the packing list gives it.</summary>
+    /// <summary>
+    /// The brand or label printed on the box, in the spelling of the organization's brand list when
+    /// that knows it, otherwise as the packing list gives it.
+    /// </summary>
     property Brand: string read FBrand write SetBrand;
     /// <summary>True when Brand was read or set; only then is it written.</summary>
     property HasBrand: Boolean read FHasBrand write FHasBrand;
@@ -13046,6 +13213,114 @@ type
     property ResolutionText: string read FResolutionText write SetResolutionText;
     /// <summary>True when the JSON value of Resolution is null.</summary>
     property ResolutionIsNull: Boolean read FResolutionIsNull write SetResolutionIsNull;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
+  /// <summary>
+  /// A shipment set aside by whoever is entering it in the ERP, so that nobody else enters it too.
+  /// </summary>
+  TErpReservation = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FObject_: string;
+    FHasObject_: Boolean;
+    FId: string;
+    FHasId: Boolean;
+    FShipmentId: string;
+    FHasShipmentId: Boolean;
+    FHolder: string;
+    FHasHolder: Boolean;
+    FReservedAt: TDateTime;
+    FHasReservedAt: Boolean;
+    FReservedAtText: string;
+    FReservedAtIsValid: Boolean;
+    FReleasedAt: TDateTime;
+    FHasReleasedAt: Boolean;
+    FReleasedAtText: string;
+    FReleasedAtIsValid: Boolean;
+    FReleasedAtIsNull: Boolean;
+    FReleaseReason: TErpReservationReleaseReason;
+    FHasReleaseReason: Boolean;
+    FReleaseReasonText: string;
+    FReleaseReasonIsNull: Boolean;
+    procedure SetObject_(const AValue: string);
+    procedure SetId(const AValue: string);
+    procedure SetShipmentId(const AValue: string);
+    procedure SetHolder(const AValue: string);
+    procedure SetReservedAt(AValue: TDateTime);
+    procedure SetReservedAtText(const AValue: string);
+    procedure SetReleasedAt(AValue: TDateTime);
+    procedure SetReleasedAtText(const AValue: string);
+    procedure SetReleasedAtIsNull(AValue: Boolean);
+    procedure SetReleaseReason(AValue: TErpReservationReleaseReason);
+    procedure SetReleaseReasonText(const AValue: string);
+    procedure SetReleaseReasonIsNull(AValue: Boolean);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TErpReservation;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>Always erp_reservation.</summary>
+    property Object_: string read FObject_ write SetObject_;
+    /// <summary>True when Object_ was read or set; only then is it written.</summary>
+    property HasObject_: Boolean read FHasObject_ write FHasObject_;
+    /// <summary>The reservation's id (erv_ prefix).</summary>
+    property Id: string read FId write SetId;
+    /// <summary>True when Id was read or set; only then is it written.</summary>
+    property HasId: Boolean read FHasId write FHasId;
+    /// <summary>The shipment.</summary>
+    property ShipmentId: string read FShipmentId write SetShipmentId;
+    /// <summary>True when ShipmentId was read or set; only then is it written.</summary>
+    property HasShipmentId: Boolean read FHasShipmentId write FHasShipmentId;
+    /// <summary>Who has the shipment, in the words of the call that reserved it.</summary>
+    property Holder: string read FHolder write SetHolder;
+    /// <summary>True when Holder was read or set; only then is it written.</summary>
+    property HasHolder: Boolean read FHasHolder write FHasHolder;
+    /// <summary>When it was reserved.</summary>
+    property ReservedAt: TDateTime read FReservedAt write SetReservedAt;
+    /// <summary>True when ReservedAt was read or set; only then is it written.</summary>
+    property HasReservedAt: Boolean read FHasReservedAt write FHasReservedAt;
+    /// <summary>
+    /// The ISO 8601 text of ReservedAt, as received. ToJson writes it back unchanged; assigning
+    /// ReservedAt replaces it.
+    /// </summary>
+    property ReservedAtText: string read FReservedAtText write SetReservedAtText;
+    /// <summary>
+    /// True when ReservedAtText holds a valid ISO 8601 date-time; ReservedAt is 0 otherwise.
+    /// </summary>
+    property ReservedAtIsValid: Boolean read FReservedAtIsValid;
+    /// <summary>When it ended. Null while it is open.</summary>
+    property ReleasedAt: TDateTime read FReleasedAt write SetReleasedAt;
+    /// <summary>True when ReleasedAt was read or set; only then is it written.</summary>
+    property HasReleasedAt: Boolean read FHasReleasedAt write FHasReleasedAt;
+    /// <summary>
+    /// The ISO 8601 text of ReleasedAt, as received. ToJson writes it back unchanged; assigning
+    /// ReleasedAt replaces it.
+    /// </summary>
+    property ReleasedAtText: string read FReleasedAtText write SetReleasedAtText;
+    /// <summary>
+    /// True when ReleasedAtText holds a valid ISO 8601 date-time; ReleasedAt is 0 otherwise.
+    /// </summary>
+    property ReleasedAtIsValid: Boolean read FReleasedAtIsValid;
+    /// <summary>True when the JSON value of ReleasedAt is null.</summary>
+    property ReleasedAtIsNull: Boolean read FReleasedAtIsNull write SetReleasedAtIsNull;
+    /// <summary>
+    /// How it ended: released through the API, cleared by a person on the shipment page, exported
+    /// when its holder recorded the import, or merged when the shipment was merged into one that
+    /// was reserved too. Null while it is open.
+    /// </summary>
+    property ReleaseReason: TErpReservationReleaseReason read FReleaseReason write SetReleaseReason;
+    /// <summary>True when ReleaseReason was read or set; only then is it written.</summary>
+    property HasReleaseReason: Boolean read FHasReleaseReason write FHasReleaseReason;
+    /// <summary>
+    /// The JSON text of ReleaseReason, as received. A value the enumeration does not know reads as
+    /// errrUnknown in ReleaseReason and stays readable (and round-trips) here.
+    /// </summary>
+    property ReleaseReasonText: string read FReleaseReasonText write SetReleaseReasonText;
+    /// <summary>True when the JSON value of ReleaseReason is null.</summary>
+    property ReleaseReasonIsNull: Boolean read FReleaseReasonIsNull write SetReleaseReasonIsNull;
     /// <summary>Members the schema does not list; created on first read.</summary>
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
@@ -13367,6 +13642,9 @@ type
     FExportedAtIsNull: Boolean;
     FReviewStatus: string;
     FHasReviewStatus: Boolean;
+    FReservation: TErpReservation;
+    FHasReservation: Boolean;
+    FReservationIsNull: Boolean;
     procedure SetObject_(const AValue: string);
     procedure SetShipmentId(const AValue: string);
     procedure SetErpReference(const AValue: string);
@@ -13375,6 +13653,8 @@ type
     procedure SetExportedAtText(const AValue: string);
     procedure SetExportedAtIsNull(AValue: Boolean);
     procedure SetReviewStatus(const AValue: string);
+    procedure SetReservation(AValue: TErpReservation);
+    procedure SetReservationIsNull(AValue: Boolean);
     function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
   public
     destructor Destroy; override;
@@ -13418,6 +13698,14 @@ type
     property ReviewStatus: string read FReviewStatus write SetReviewStatus;
     /// <summary>True when ReviewStatus was read or set; only then is it written.</summary>
     property HasReviewStatus: Boolean read FHasReviewStatus write FHasReviewStatus;
+    /// <summary>
+    /// The reservation of the shipment that is still open after this call. Null when there is none.
+    /// </summary>
+    property Reservation: TErpReservation read FReservation write SetReservation;
+    /// <summary>True when Reservation was read or set; only then is it written.</summary>
+    property HasReservation: Boolean read FHasReservation write FHasReservation;
+    /// <summary>True when the JSON value of Reservation is null.</summary>
+    property ReservationIsNull: Boolean read FReservationIsNull write SetReservationIsNull;
     /// <summary>Members the schema does not list; created on first read.</summary>
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
@@ -15374,6 +15662,87 @@ type
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
 
+  TWarehouseTransitTimes = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FPort: string;
+    FHasPort: Boolean;
+    FDays: Int64;
+    FHasDays: Boolean;
+    procedure SetPort(const AValue: string);
+    procedure SetDays(AValue: Int64);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TWarehouseTransitTimes;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>The port's UN/LOCODE.</summary>
+    property Port: string read FPort write SetPort;
+    /// <summary>True when Port was read or set; only then is it written.</summary>
+    property HasPort: Boolean read FHasPort write FHasPort;
+    /// <summary>Usable days from arrival at the port to the warehouse.</summary>
+    property Days: Int64 read FDays write SetDays;
+    /// <summary>True when Days was read or set; only then is it written.</summary>
+    property HasDays: Boolean read FHasDays write FHasDays;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
+  /// <summary>What truckers are told, on trucker links only.</summary>
+  TWarehouseDeliveryInstructions = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FSlotBookingRequired: Boolean;
+    FHasSlotBookingRequired: Boolean;
+    FContact: string;
+    FHasContact: Boolean;
+    FContactIsNull: Boolean;
+    FReference: string;
+    FHasReference: Boolean;
+    FReferenceIsNull: Boolean;
+    FNotes: string;
+    FHasNotes: Boolean;
+    FNotesIsNull: Boolean;
+    procedure SetSlotBookingRequired(AValue: Boolean);
+    procedure SetContact(const AValue: string);
+    procedure SetContactIsNull(AValue: Boolean);
+    procedure SetReference(const AValue: string);
+    procedure SetReferenceIsNull(AValue: Boolean);
+    procedure SetNotes(const AValue: string);
+    procedure SetNotesIsNull(AValue: Boolean);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TWarehouseDeliveryInstructions;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>Whether truckers must book a slot.</summary>
+    property SlotBookingRequired: Boolean read FSlotBookingRequired write SetSlotBookingRequired;
+    /// <summary>True when SlotBookingRequired was read or set; only then is it written.</summary>
+    property HasSlotBookingRequired: Boolean read FHasSlotBookingRequired write FHasSlotBookingRequired;
+    /// <summary>Who to contact at the warehouse. Null when not entered.</summary>
+    property Contact: string read FContact write SetContact;
+    /// <summary>True when Contact was read or set; only then is it written.</summary>
+    property HasContact: Boolean read FHasContact write FHasContact;
+    /// <summary>True when the JSON value of Contact is null.</summary>
+    property ContactIsNull: Boolean read FContactIsNull write SetContactIsNull;
+    /// <summary>What to quote at the gate. Null when not entered.</summary>
+    property Reference: string read FReference write SetReference;
+    /// <summary>True when Reference was read or set; only then is it written.</summary>
+    property HasReference: Boolean read FHasReference write FHasReference;
+    /// <summary>True when the JSON value of Reference is null.</summary>
+    property ReferenceIsNull: Boolean read FReferenceIsNull write SetReferenceIsNull;
+    /// <summary>Any other instructions. Null when not entered.</summary>
+    property Notes: string read FNotes write SetNotes;
+    /// <summary>True when Notes was read or set; only then is it written.</summary>
+    property HasNotes: Boolean read FHasNotes write FHasNotes;
+    /// <summary>True when the JSON value of Notes is null.</summary>
+    property NotesIsNull: Boolean read FNotesIsNull write SetNotesIsNull;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
   /// <summary>One line of the route.</summary>
   TShipmentMapDataRouteSegments = class(TObject)
   protected
@@ -15745,6 +16114,111 @@ type
     property HasWaitingCost: Boolean read FHasWaitingCost write FHasWaitingCost;
     /// <summary>True when the JSON value of WaitingCost is null.</summary>
     property WaitingCostIsNull: Boolean read FWaitingCostIsNull write SetWaitingCostIsNull;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
+  /// <summary>
+  /// When the container of the running detention clock is likely to be back empty, by how the
+  /// warehouse unloads (unloading_mode). An estimate. Null when the warehouse has no unloading mode
+  /// or no detention clock runs.
+  /// </summary>
+  TFreeTimeSummaryEmptyReturn = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FDate: TDate;
+    FHasDate: Boolean;
+    FDateText: string;
+    FDateIsValid: Boolean;
+    FDeliveredOn: TDate;
+    FHasDeliveredOn: Boolean;
+    FDeliveredOnText: string;
+    FDeliveredOnIsValid: Boolean;
+    FUnloadingMode: TWarehouseUnloadingMode;
+    FHasUnloadingMode: Boolean;
+    FUnloadingModeText: string;
+    FLastFreeDay: TDate;
+    FHasLastFreeDay: Boolean;
+    FLastFreeDayText: string;
+    FLastFreeDayIsValid: Boolean;
+    FLastFreeDayIsNull: Boolean;
+    FDaysOver: Int64;
+    FHasDaysOver: Boolean;
+    FDaysOverIsNull: Boolean;
+    procedure SetDate(AValue: TDate);
+    procedure SetDateText(const AValue: string);
+    procedure SetDeliveredOn(AValue: TDate);
+    procedure SetDeliveredOnText(const AValue: string);
+    procedure SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+    procedure SetUnloadingModeText(const AValue: string);
+    procedure SetLastFreeDay(AValue: TDate);
+    procedure SetLastFreeDayText(const AValue: string);
+    procedure SetLastFreeDayIsNull(AValue: Boolean);
+    procedure SetDaysOver(AValue: Int64);
+    procedure SetDaysOverIsNull(AValue: Boolean);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TFreeTimeSummaryEmptyReturn;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>The day the empty is likely to be back.</summary>
+    property Date: TDate read FDate write SetDate;
+    /// <summary>True when Date was read or set; only then is it written.</summary>
+    property HasDate: Boolean read FHasDate write FHasDate;
+    /// <summary>
+    /// The ISO 8601 text of Date, as received. ToJson writes it back unchanged; assigning Date
+    /// replaces it.
+    /// </summary>
+    property DateText: string read FDateText write SetDateText;
+    /// <summary>True when DateText holds a valid ISO 8601 date; Date is 0 otherwise.</summary>
+    property DateIsValid: Boolean read FDateIsValid;
+    /// <summary>The day the goods were received, or are expected to be.</summary>
+    property DeliveredOn: TDate read FDeliveredOn write SetDeliveredOn;
+    /// <summary>True when DeliveredOn was read or set; only then is it written.</summary>
+    property HasDeliveredOn: Boolean read FHasDeliveredOn write FHasDeliveredOn;
+    /// <summary>
+    /// The ISO 8601 text of DeliveredOn, as received. ToJson writes it back unchanged; assigning
+    /// DeliveredOn replaces it.
+    /// </summary>
+    property DeliveredOnText: string read FDeliveredOnText write SetDeliveredOnText;
+    /// <summary>
+    /// True when DeliveredOnText holds a valid ISO 8601 date; DeliveredOn is 0 otherwise.
+    /// </summary>
+    property DeliveredOnIsValid: Boolean read FDeliveredOnIsValid;
+    /// <summary>How the warehouse unloads, as on the warehouse.</summary>
+    property UnloadingMode: TWarehouseUnloadingMode read FUnloadingMode write SetUnloadingMode;
+    /// <summary>True when UnloadingMode was read or set; only then is it written.</summary>
+    property HasUnloadingMode: Boolean read FHasUnloadingMode write FHasUnloadingMode;
+    /// <summary>
+    /// The JSON text of UnloadingMode, as received. A value the enumeration does not know reads as
+    /// wumUnknown in UnloadingMode and stays readable (and round-trips) here.
+    /// </summary>
+    property UnloadingModeText: string read FUnloadingModeText write SetUnloadingModeText;
+    /// <summary>The detention clock's last free day. Null when its free days are unknown.</summary>
+    property LastFreeDay: TDate read FLastFreeDay write SetLastFreeDay;
+    /// <summary>True when LastFreeDay was read or set; only then is it written.</summary>
+    property HasLastFreeDay: Boolean read FHasLastFreeDay write FHasLastFreeDay;
+    /// <summary>
+    /// The ISO 8601 text of LastFreeDay, as received. ToJson writes it back unchanged; assigning
+    /// LastFreeDay replaces it.
+    /// </summary>
+    property LastFreeDayText: string read FLastFreeDayText write SetLastFreeDayText;
+    /// <summary>
+    /// True when LastFreeDayText holds a valid ISO 8601 date; LastFreeDay is 0 otherwise.
+    /// </summary>
+    property LastFreeDayIsValid: Boolean read FLastFreeDayIsValid;
+    /// <summary>True when the JSON value of LastFreeDay is null.</summary>
+    property LastFreeDayIsNull: Boolean read FLastFreeDayIsNull write SetLastFreeDayIsNull;
+    /// <summary>
+    /// How many days past last_free_day the return falls, 0 when it is in time. Null when the free
+    /// days are unknown.
+    /// </summary>
+    property DaysOver: Int64 read FDaysOver write SetDaysOver;
+    /// <summary>True when DaysOver was read or set; only then is it written.</summary>
+    property HasDaysOver: Boolean read FHasDaysOver write FHasDaysOver;
+    /// <summary>True when the JSON value of DaysOver is null.</summary>
+    property DaysOverIsNull: Boolean read FDaysOverIsNull write SetDaysOverIsNull;
     /// <summary>Members the schema does not list; created on first read.</summary>
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
@@ -18813,6 +19287,9 @@ type
     FDaysOff: TUpdateShipmentFreeTimeResponseDaysOff;
     FHasDaysOff: Boolean;
     FDaysOffIsNull: Boolean;
+    FEmptyReturn: TUpdateShipmentFreeTimeResponseEmptyReturn;
+    FHasEmptyReturn: Boolean;
+    FEmptyReturnIsNull: Boolean;
     FExpectedCosts: TExpectedCosts;
     FHasExpectedCosts: Boolean;
     FExpectedCostsIsNull: Boolean;
@@ -18840,6 +19317,8 @@ type
     procedure SetCollectBySkippedIsNull(AValue: Boolean);
     procedure SetDaysOff(AValue: TUpdateShipmentFreeTimeResponseDaysOff);
     procedure SetDaysOffIsNull(AValue: Boolean);
+    procedure SetEmptyReturn(AValue: TUpdateShipmentFreeTimeResponseEmptyReturn);
+    procedure SetEmptyReturnIsNull(AValue: Boolean);
     procedure SetExpectedCosts(AValue: TExpectedCosts);
     procedure SetExpectedCostsIsNull(AValue: Boolean);
     procedure SetChanges(AValue: TObjectList<TFieldChange>);
@@ -18965,6 +19444,16 @@ type
     property HasDaysOff: Boolean read FHasDaysOff write FHasDaysOff;
     /// <summary>True when the JSON value of DaysOff is null.</summary>
     property DaysOffIsNull: Boolean read FDaysOffIsNull write SetDaysOffIsNull;
+    /// <summary>
+    /// When the container of the running detention clock is likely to be back empty, by how the
+    /// warehouse unloads (unloading_mode). An estimate. Null when the warehouse has no unloading
+    /// mode or no detention clock runs.
+    /// </summary>
+    property EmptyReturn: TUpdateShipmentFreeTimeResponseEmptyReturn read FEmptyReturn write SetEmptyReturn;
+    /// <summary>True when EmptyReturn was read or set; only then is it written.</summary>
+    property HasEmptyReturn: Boolean read FHasEmptyReturn write FHasEmptyReturn;
+    /// <summary>True when the JSON value of EmptyReturn is null.</summary>
+    property EmptyReturnIsNull: Boolean read FEmptyReturnIsNull write SetEmptyReturnIsNull;
     /// <summary>
     /// What the shipment's demurrage, detention, storage and reefer plug-in are expected to cost,
     /// per container, from the carrier's published tariff, the organization's own terms and the
@@ -21562,6 +22051,30 @@ type
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
 
+  /// <summary>Who is entering the shipment.</summary>
+  TReserveShipmentForErpRequest = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FHolder: string;
+    FHasHolder: Boolean;
+    procedure SetHolder(const AValue: string);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TReserveShipmentForErpRequest;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>
+    /// A name people will recognize, such as the computer's. It is shown on the shipment page and
+    /// to whoever tries to reserve the shipment next.
+    /// </summary>
+    property Holder: string read FHolder write SetHolder;
+    /// <summary>True when Holder was read or set; only then is it written.</summary>
+    property HasHolder: Boolean read FHasHolder write FHasHolder;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
   /// <summary>
   /// The version of the figures the ERP imported, and the ERP's reference, optional.
   /// </summary>
@@ -21574,9 +22087,14 @@ type
     FErpReference: string;
     FHasErpReference: Boolean;
     FErpReferenceIsNull: Boolean;
+    FReservationId: string;
+    FHasReservationId: Boolean;
+    FReservationIdIsNull: Boolean;
     procedure SetFiguresVersion(const AValue: string);
     procedure SetErpReference(const AValue: string);
     procedure SetErpReferenceIsNull(AValue: Boolean);
+    procedure SetReservationId(const AValue: string);
+    procedure SetReservationIdIsNull(AValue: Boolean);
     function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
   public
     destructor Destroy; override;
@@ -21597,6 +22115,14 @@ type
     property HasErpReference: Boolean read FHasErpReference write FHasErpReference;
     /// <summary>True when the JSON value of ErpReference is null.</summary>
     property ErpReferenceIsNull: Boolean read FErpReferenceIsNull write SetErpReferenceIsNull;
+    /// <summary>
+    /// The id reserve_shipment_for_erp gave you (erv_ prefix), when you reserved the shipment.
+    /// </summary>
+    property ReservationId: string read FReservationId write SetReservationId;
+    /// <summary>True when ReservationId was read or set; only then is it written.</summary>
+    property HasReservationId: Boolean read FHasReservationId write FHasReservationId;
+    /// <summary>True when the JSON value of ReservationId is null.</summary>
+    property ReservationIdIsNull: Boolean read FReservationIdIsNull write SetReservationIdIsNull;
     /// <summary>Members the schema does not list; created on first read.</summary>
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
@@ -22009,7 +22535,10 @@ type
     property HasPackFormat: Boolean read FHasPackFormat write FHasPackFormat;
     /// <summary>True when the JSON value of PackFormat is null.</summary>
     property PackFormatIsNull: Boolean read FPackFormatIsNull write SetPackFormatIsNull;
-    /// <summary>The brand or label printed on the packaging.</summary>
+    /// <summary>
+    /// The brand or label printed on the packaging, in the spelling of the organization's brand
+    /// list when that knows it.
+    /// </summary>
     property Label_: string read FLabel_ write SetLabel_;
     /// <summary>True when Label_ was read or set; only then is it written.</summary>
     property HasLabel_: Boolean read FHasLabel_ write FHasLabel_;
@@ -25205,6 +25734,111 @@ type
     property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
   end;
 
+  /// <summary>
+  /// When the container of the running detention clock is likely to be back empty, by how the
+  /// warehouse unloads (unloading_mode). An estimate. Null when the warehouse has no unloading mode
+  /// or no detention clock runs.
+  /// </summary>
+  TUpdateShipmentFreeTimeResponseEmptyReturn = class(TObject)
+  protected
+    FAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  private
+    FDate: TDate;
+    FHasDate: Boolean;
+    FDateText: string;
+    FDateIsValid: Boolean;
+    FDeliveredOn: TDate;
+    FHasDeliveredOn: Boolean;
+    FDeliveredOnText: string;
+    FDeliveredOnIsValid: Boolean;
+    FUnloadingMode: TWarehouseUnloadingMode;
+    FHasUnloadingMode: Boolean;
+    FUnloadingModeText: string;
+    FLastFreeDay: TDate;
+    FHasLastFreeDay: Boolean;
+    FLastFreeDayText: string;
+    FLastFreeDayIsValid: Boolean;
+    FLastFreeDayIsNull: Boolean;
+    FDaysOver: Int64;
+    FHasDaysOver: Boolean;
+    FDaysOverIsNull: Boolean;
+    procedure SetDate(AValue: TDate);
+    procedure SetDateText(const AValue: string);
+    procedure SetDeliveredOn(AValue: TDate);
+    procedure SetDeliveredOnText(const AValue: string);
+    procedure SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+    procedure SetUnloadingModeText(const AValue: string);
+    procedure SetLastFreeDay(AValue: TDate);
+    procedure SetLastFreeDayText(const AValue: string);
+    procedure SetLastFreeDayIsNull(AValue: Boolean);
+    procedure SetDaysOver(AValue: Int64);
+    procedure SetDaysOverIsNull(AValue: Boolean);
+    function GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+  public
+    destructor Destroy; override;
+    class function FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TUpdateShipmentFreeTimeResponseEmptyReturn;
+    function ToJson: Trackberry.Runtime.Json.TJsonNode;
+    /// <summary>The day the empty is likely to be back.</summary>
+    property Date: TDate read FDate write SetDate;
+    /// <summary>True when Date was read or set; only then is it written.</summary>
+    property HasDate: Boolean read FHasDate write FHasDate;
+    /// <summary>
+    /// The ISO 8601 text of Date, as received. ToJson writes it back unchanged; assigning Date
+    /// replaces it.
+    /// </summary>
+    property DateText: string read FDateText write SetDateText;
+    /// <summary>True when DateText holds a valid ISO 8601 date; Date is 0 otherwise.</summary>
+    property DateIsValid: Boolean read FDateIsValid;
+    /// <summary>The day the goods were received, or are expected to be.</summary>
+    property DeliveredOn: TDate read FDeliveredOn write SetDeliveredOn;
+    /// <summary>True when DeliveredOn was read or set; only then is it written.</summary>
+    property HasDeliveredOn: Boolean read FHasDeliveredOn write FHasDeliveredOn;
+    /// <summary>
+    /// The ISO 8601 text of DeliveredOn, as received. ToJson writes it back unchanged; assigning
+    /// DeliveredOn replaces it.
+    /// </summary>
+    property DeliveredOnText: string read FDeliveredOnText write SetDeliveredOnText;
+    /// <summary>
+    /// True when DeliveredOnText holds a valid ISO 8601 date; DeliveredOn is 0 otherwise.
+    /// </summary>
+    property DeliveredOnIsValid: Boolean read FDeliveredOnIsValid;
+    /// <summary>How the warehouse unloads, as on the warehouse.</summary>
+    property UnloadingMode: TWarehouseUnloadingMode read FUnloadingMode write SetUnloadingMode;
+    /// <summary>True when UnloadingMode was read or set; only then is it written.</summary>
+    property HasUnloadingMode: Boolean read FHasUnloadingMode write FHasUnloadingMode;
+    /// <summary>
+    /// The JSON text of UnloadingMode, as received. A value the enumeration does not know reads as
+    /// wumUnknown in UnloadingMode and stays readable (and round-trips) here.
+    /// </summary>
+    property UnloadingModeText: string read FUnloadingModeText write SetUnloadingModeText;
+    /// <summary>The detention clock's last free day. Null when its free days are unknown.</summary>
+    property LastFreeDay: TDate read FLastFreeDay write SetLastFreeDay;
+    /// <summary>True when LastFreeDay was read or set; only then is it written.</summary>
+    property HasLastFreeDay: Boolean read FHasLastFreeDay write FHasLastFreeDay;
+    /// <summary>
+    /// The ISO 8601 text of LastFreeDay, as received. ToJson writes it back unchanged; assigning
+    /// LastFreeDay replaces it.
+    /// </summary>
+    property LastFreeDayText: string read FLastFreeDayText write SetLastFreeDayText;
+    /// <summary>
+    /// True when LastFreeDayText holds a valid ISO 8601 date; LastFreeDay is 0 otherwise.
+    /// </summary>
+    property LastFreeDayIsValid: Boolean read FLastFreeDayIsValid;
+    /// <summary>True when the JSON value of LastFreeDay is null.</summary>
+    property LastFreeDayIsNull: Boolean read FLastFreeDayIsNull write SetLastFreeDayIsNull;
+    /// <summary>
+    /// How many days past last_free_day the return falls, 0 when it is in time. Null when the free
+    /// days are unknown.
+    /// </summary>
+    property DaysOver: Int64 read FDaysOver write SetDaysOver;
+    /// <summary>True when DaysOver was read or set; only then is it written.</summary>
+    property HasDaysOver: Boolean read FHasDaysOver write FHasDaysOver;
+    /// <summary>True when the JSON value of DaysOver is null.</summary>
+    property DaysOverIsNull: Boolean read FDaysOverIsNull write SetDaysOverIsNull;
+    /// <summary>Members the schema does not list; created on first read.</summary>
+    property AdditionalProperties: Trackberry.Runtime.Json.TJsonNode read GetAdditionalProperties;
+  end;
+
   /// <summary>The shipping line or airline.</summary>
   TStartShipmentTrackingResponseCarrier = class(TObject)
   protected
@@ -26934,6 +27568,12 @@ function ErpImportRetryNextStepToText(AValue: TErpImportRetryNextStep): string;
 /// The member for a JSON text; eirnsUnknown when the text is none of the known values.
 /// </summary>
 function ErpImportRetryNextStepFromText(const AText: string): TErpImportRetryNextStep;
+/// <summary>The JSON text of a ErpReservationReleaseReason member ('' for errrUnknown).</summary>
+function ErpReservationReleaseReasonToText(AValue: TErpReservationReleaseReason): string;
+/// <summary>
+/// The member for a JSON text; errrUnknown when the text is none of the known values.
+/// </summary>
+function ErpReservationReleaseReasonFromText(const AText: string): TErpReservationReleaseReason;
 /// <summary>The JSON text of a ErrorErrorCode member ('' for eecUnknown).</summary>
 function ErrorErrorCodeToText(AValue: TErrorErrorCode): string;
 /// <summary>
@@ -27300,6 +27940,12 @@ function SetDocumentRelevanceRequestRelevanceToText(AValue: TSetDocumentRelevanc
 /// The member for a JSON text; sdrrrUnknown when the text is none of the known values.
 /// </summary>
 function SetDocumentRelevanceRequestRelevanceFromText(const AText: string): TSetDocumentRelevanceRequestRelevance;
+/// <summary>The JSON text of a ShareLinkAudience member ('' for slaUnknown).</summary>
+function ShareLinkAudienceToText(AValue: TShareLinkAudience): string;
+/// <summary>
+/// The member for a JSON text; slaUnknown when the text is none of the known values.
+/// </summary>
+function ShareLinkAudienceFromText(const AText: string): TShareLinkAudience;
 /// <summary>The JSON text of a ShipmentCargoType member ('' for sctUnknown).</summary>
 function ShipmentCargoTypeToText(AValue: TShipmentCargoType): string;
 /// <summary>
@@ -27460,6 +28106,12 @@ function WarehouseDeliveryDayWeekdayToText(AValue: TWarehouseDeliveryDayWeekday)
 /// The member for a JSON text; wddwUnknown when the text is none of the known values.
 /// </summary>
 function WarehouseDeliveryDayWeekdayFromText(const AText: string): TWarehouseDeliveryDayWeekday;
+/// <summary>The JSON text of a WarehouseUnloadingMode member ('' for wumUnknown).</summary>
+function WarehouseUnloadingModeToText(AValue: TWarehouseUnloadingMode): string;
+/// <summary>
+/// The member for a JSON text; wumUnknown when the text is none of the known values.
+/// </summary>
+function WarehouseUnloadingModeFromText(const AText: string): TWarehouseUnloadingMode;
 /// <summary>The JSON text of a WebhookDeliveryStatus member ('' for wdsUnknown).</summary>
 function WebhookDeliveryStatusToText(AValue: TWebhookDeliveryStatus): string;
 /// <summary>
@@ -27638,6 +28290,16 @@ function FreeTimeTariffIncludedListFromJson(ANode: Trackberry.Runtime.Json.TJson
 /// caller owns the node.
 /// </summary>
 function FreeTimeTariffIncludedListToJson(AList: TObjectList<TFreeTimeTariffIncluded>): Trackberry.Runtime.Json.TJsonNode;
+/// <summary>
+/// Reads a JSON array of WarehouseTransitTimes objects (nil when the node is not an array). The
+/// caller owns the list.
+/// </summary>
+function WarehouseTransitTimesListFromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TObjectList<TWarehouseTransitTimes>;
+/// <summary>
+/// Writes a list of WarehouseTransitTimes objects as a JSON array (the list must not be nil). The
+/// caller owns the node.
+/// </summary>
+function WarehouseTransitTimesListToJson(AList: TObjectList<TWarehouseTransitTimes>): Trackberry.Runtime.Json.TJsonNode;
 /// <summary>
 /// Reads a JSON array of WarehouseDeliveryDay objects (nil when the node is not an array). The
 /// caller owns the list.
@@ -28353,19 +29015,21 @@ const
     'catalogue_updated');
   ErpImportRetryNextStepTexts: array[TErpImportRetryNextStep] of string = (
     '', 'import', 'update', 'none', 'wait');
+  ErpReservationReleaseReasonTexts: array[TErpReservationReleaseReason] of string = (
+    '', 'released', 'cleared', 'exported', 'merged');
   ErrorErrorCodeTexts: array[TErrorErrorCode] of string = (
-    '', 'admin_required', 'alias_taken', 'already_exported', 'already_requested', 'already_running',
-    'already_sent', 'ambiguous_container', 'ambiguous_label', 'ambiguous_reference',
-    'basis_without_days', 'before_departure', 'billing_blocked', 'boxes_allocated',
-    'boxes_preallocated', 'busy', 'cannot_apply', 'cannot_mark_arrived', 'cannot_mark_in_warehouse',
-    'catalogue_not_article_source', 'claim_pack_not_ready', 'company_exists',
-    'confirmation_invalid', 'confirmation_too_soon', 'confirmation_used', 'correction_in_progress',
-    'delete_failed', 'delivery_failed', 'docs_console_sandbox_only', 'document_processing',
-    'document_superseded', 'duplicate_erp_number', 'email_release_rate_limited',
-    'email_retry_rate_limited', 'erp_attributes_incomplete', 'erp_blocked', 'erp_not_ready',
-    'erp_number_incomplete', 'erp_signoff_not_explicit', 'feed_in_progress',
-    'figures_version_required', 'file_empty', 'file_missing', 'file_too_large', 'future_date',
-    'house_bl_reference', 'idempotency_key_in_progress', 'idempotency_key_required',
+    '', 'admin_required', 'alias_taken', 'already_exported', 'already_requested',
+    'already_reserved', 'already_running', 'already_sent', 'ambiguous_container', 'ambiguous_label',
+    'ambiguous_reference', 'basis_without_days', 'before_departure', 'billing_blocked',
+    'boxes_allocated', 'boxes_preallocated', 'busy', 'cannot_apply', 'cannot_mark_arrived',
+    'cannot_mark_in_warehouse', 'catalogue_not_article_source', 'claim_pack_not_ready',
+    'company_exists', 'confirmation_invalid', 'confirmation_too_soon', 'confirmation_used',
+    'correction_in_progress', 'delete_failed', 'delivery_failed', 'docs_console_sandbox_only',
+    'document_processing', 'document_superseded', 'duplicate_erp_number',
+    'email_release_rate_limited', 'email_retry_rate_limited', 'erp_attributes_incomplete',
+    'erp_blocked', 'erp_not_ready', 'erp_number_incomplete', 'erp_signoff_not_explicit',
+    'feed_in_progress', 'figures_version_required', 'file_empty', 'file_missing', 'file_too_large',
+    'future_date', 'house_bl_reference', 'idempotency_key_in_progress', 'idempotency_key_required',
     'idempotency_key_reused', 'idempotency_response_too_large', 'insufficient_scope',
     'invalid_alert_ids', 'invalid_code', 'invalid_date', 'invalid_ggn', 'invalid_group',
     'invalid_packing_line', 'invalid_parameter', 'invalid_schedule', 'invalid_token',
@@ -28381,14 +29045,14 @@ const
     'preview_changed', 'produce_mismatch', 'product_catalogue_disabled', 'product_discontinued',
     'product_exists', 'product_not_found', 'race_lost', 'rate_limited', 'read_only_member',
     'reextract_rate_limited', 'reference_exists', 'reference_taken', 'refresh_too_soon',
-    'resource_missing', 'revoke_not_allowed', 'rule_invalid', 'sandbox_only', 'sandbox_unavailable',
-    'scan_blocked', 'shared_document', 'shipment_frozen', 'shipment_full', 'shipment_in_warehouse',
-    'shipment_is_a_copy', 'simulation_in_progress', 'simulation_rate_limited',
-    'suggestion_dismissed', 'token_expired', 'too_many_pending_packs', 'unknown_category',
-    'unknown_figures_version', 'unknown_parameter', 'unknown_port', 'unknown_supplier',
-    'unreadable_goods_receipt', 'unsupported_file_type', 'use_transport_reference_endpoint',
-    'vessel_rate_limited', 'warehouse_archived', 'webhook_endpoint_disabled',
-    'webhook_rate_limited', 'would_merge');
+    'reservation_ended', 'resource_missing', 'revoke_not_allowed', 'rule_invalid', 'sandbox_only',
+    'sandbox_unavailable', 'scan_blocked', 'shared_document', 'shipment_frozen', 'shipment_full',
+    'shipment_in_warehouse', 'shipment_is_a_copy', 'simulation_in_progress',
+    'simulation_rate_limited', 'suggestion_dismissed', 'token_expired', 'too_many_pending_packs',
+    'unknown_category', 'unknown_figures_version', 'unknown_parameter', 'unknown_port',
+    'unknown_supplier', 'unreadable_goods_receipt', 'unsupported_file_type',
+    'use_transport_reference_endpoint', 'vessel_rate_limited', 'warehouse_archived',
+    'webhook_endpoint_disabled', 'webhook_rate_limited', 'would_merge');
   ErrorErrorTypeTexts: array[TErrorErrorType] of string = (
     '', 'authentication_error', 'permission_error', 'not_found_error', 'invalid_request_error',
     'rate_limit_error');
@@ -28513,6 +29177,8 @@ const
     'shipment.erp_import_failed', 'shipment.erp_ready', 'shipment.erp_changed_since_export');
   SetDocumentRelevanceRequestRelevanceTexts: array[TSetDocumentRelevanceRequestRelevance] of string = (
     '', 'filed', 'reference_only');
+  ShareLinkAudienceTexts: array[TShareLinkAudience] of string = (
+    '', 'customer', 'trucker');
   ShipmentCargoTypeTexts: array[TShipmentCargoType] of string = (
     '', 'ambient', 'reefer', 'frozen');
   ShipmentCheckCategoryTexts: array[TShipmentCheckCategory] of string = (
@@ -28569,6 +29235,8 @@ const
     'port_holiday');
   WarehouseDeliveryDayWeekdayTexts: array[TWarehouseDeliveryDayWeekday] of string = (
     '', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun');
+  WarehouseUnloadingModeTexts: array[TWarehouseUnloadingMode] of string = (
+    '', 'live', 'drop');
   WebhookDeliveryStatusTexts: array[TWebhookDeliveryStatus] of string = (
     '', 'pending', 'succeeded', 'failed');
   WebhookEndpointDisabledReasonTexts: array[TWebhookEndpointDisabledReason] of string = (
@@ -28601,9 +29269,9 @@ const
   SavedViewMembers: array[0..10] of string = (
     'object', 'id', 'name', 'page', 'shared', 'own', 'shared_by', 'default', 'filters',
     'created_at', 'updated_at');
-  ShareLinkMembers: array[0..9] of string = (
-    'object', 'id', 'shipment_id', 'customer_reference', 'label', 'url', 'active', 'automation',
-    'revoked_at', 'created_at');
+  ShareLinkMembers: array[0..10] of string = (
+    'object', 'id', 'shipment_id', 'audience', 'customer_reference', 'label', 'url', 'active',
+    'automation', 'revoked_at', 'created_at');
   PreallocationMembers: array[0..11] of string = (
     'object', 'id', 'packing_line_id', 'pallet_id', 'allocatee', 'boxes', 'unit_price', 'currency',
     'value', 'automation', 'created_at', 'updated_at');
@@ -28700,10 +29368,11 @@ const
     'object', 'key', 'kind', 'carrier_name', 'terminal_name', 'terminals', 'country_code',
     'valid_from', 'valid_to', 'price_date_basis', 'billed_to', 'charge_type', 'source_url',
     'checked_on', 'rules', 'not_covered', 'included');
-  WarehouseMembers: array[0..14] of string = (
+  WarehouseMembers: array[0..21] of string = (
     'object', 'id', 'name', 'street', 'postal_code', 'city', 'country_code', 'open_days',
-    'holiday_region', 'effective_holiday_region', 'truckers_collect_on_saturday', 'erp_code',
-    'located', 'default', 'archived');
+    'holiday_region', 'effective_holiday_region', 'truckers_collect_on_saturday', 'timezone',
+    'effective_timezone', 'receiving_windows', 'transit_times', 'unloading_mode',
+    'empty_collection_days', 'delivery_instructions', 'erp_code', 'located', 'default', 'archived');
   WarehouseClosureMembers: array[0..6] of string = (
     'object', 'id', 'warehouse_id', 'starts_on', 'ends_on', 'open', 'note');
   WarehouseDeliveryDaysMembers: array[0..7] of string = (
@@ -28728,10 +29397,10 @@ const
   EtaRevisionMembers: array[0..7] of string = (
     'object', 'id', 'observed_at', 'previous_eta', 'new_eta', 'slip_seconds', 'first_estimate',
     'backfilled');
-  FreeTimeSummaryMembers: array[0..14] of string = (
+  FreeTimeSummaryMembers: array[0..15] of string = (
     'object', 'shipment_id', 'shipment_reference', 'transport_reference', 'at_risk',
     'terms_unknown', 'demurrage', 'detention', 'active_clock', 'collect_by', 'collect_by_days_left',
-    'collect_by_calendars', 'collect_by_skipped', 'days_off', 'expected_costs');
+    'collect_by_calendars', 'collect_by_skipped', 'days_off', 'empty_return', 'expected_costs');
   ExpectedCostsMembers: array[0..7] of string = (
     'object', 'final', 'incomplete', 'totals', 'upper_totals', 'estimate_totals', 'daily_totals',
     'containers');
@@ -28796,11 +29465,11 @@ const
     'object', 'shipment_id', 'released_on', 'source');
   ErpConfirmationMembers: array[0..4] of string = (
     'object', 'shipment_id', 'confirmed', 'confirmed_at', 'review_status');
-  ErpConsignmentMembers: array[0..17] of string = (
-    'object', 'shipment_id', 'erp_reference', 'review_status', 'exported_at', 'figures_version',
-    'transport_reference', 'supplier', 'deal_type', 'deal_type_source', 'supplier_invoices',
-    'origin_country', 'origin_country_name', 'changes_since_export', 'import_errors', 'warnings',
-    'grouping', 'lines');
+  ErpConsignmentMembers: array[0..18] of string = (
+    'object', 'shipment_id', 'erp_reference', 'review_status', 'exported_at', 'reservation',
+    'figures_version', 'transport_reference', 'supplier', 'deal_type', 'deal_type_source',
+    'supplier_invoices', 'origin_country', 'origin_country_name', 'changes_since_export',
+    'import_errors', 'warnings', 'grouping', 'lines');
   ErpConsignmentLineMembers: array[0..30] of string = (
     'object', 'pallet_id', 'pallet_number', 'container_id', 'container_number', 'packing_line_id',
     'article_code', 'sub_article_code', 'article_description', 'produce_name', 'variety', 'calibre',
@@ -28817,6 +29486,8 @@ const
     'packing_line_ids', 'import_errors');
   ErpImportErrorMembers: array[0..6] of string = (
     'id', 'code', 'message', 'packing_line_id', 'reported_at', 'resolved_at', 'resolution');
+  ErpReservationMembers: array[0..6] of string = (
+    'object', 'id', 'shipment_id', 'holder', 'reserved_at', 'released_at', 'release_reason');
   ErpImportReportMembers: array[0..6] of string = (
     'object', 'id', 'shipment_id', 'reported_at', 'error_count', 'repeated', 'errors');
   ErpImportRetryMembers: array[0..8] of string = (
@@ -28825,8 +29496,8 @@ const
   SandboxSimulationMembers: array[0..8] of string = (
     'object', 'type', 'shipment_id', 'simulated_at', 'replayed', 'changes',
     'previous_review_status', 'review_status', 'shipment');
-  ErpExportMembers: array[0..4] of string = (
-    'object', 'shipment_id', 'erp_reference', 'exported_at', 'review_status');
+  ErpExportMembers: array[0..5] of string = (
+    'object', 'shipment_id', 'erp_reference', 'exported_at', 'review_status', 'reservation');
   GoodsReceiptApplicationMembers: array[0..12] of string = (
     'object', 'document_id', 'shipment_id', 'shipment_number', 'erp_reference', 'rows', 'paired',
     'mapped', 'conflicts', 'already_mapped', 'left_alone', 'unknown_article', 'unpaired');
@@ -28885,6 +29556,10 @@ const
     'item', 'ports', 'equipment', 'note_key');
   FreeTimeTariffIncludedMembers: array[0..4] of string = (
     'item', 'into', 'ports', 'except_ports', 'equipment');
+  WarehouseTransitTimesMembers: array[0..1] of string = (
+    'port', 'days');
+  WarehouseDeliveryInstructionsMembers: array[0..3] of string = (
+    'slot_booking_required', 'contact', 'reference', 'notes');
   ShipmentMapDataRouteSegmentsMembers: array[0..1] of string = (
     'path', 'routeType');
   ShipmentMapDataPositionTrailMembers: array[0..2] of string = (
@@ -28899,6 +29574,8 @@ const
     'date', 'reason', 'name');
   FreeTimeSummaryDaysOffMembers: array[0..5] of string = (
     'collect_by', 'next_usable', 'last_free_day', 'days', 'containers_in_terminal', 'waiting_cost');
+  FreeTimeSummaryEmptyReturnMembers: array[0..4] of string = (
+    'date', 'delivered_on', 'unloading_mode', 'last_free_day', 'days_over');
   ExpectedCostsContainersMembers: array[0..11] of string = (
     'container_number', 'state', 'final', 'totals', 'upper_totals', 'estimate_totals',
     'daily_totals', 'plug_in_included', 'lines', 'flags', 'not_covered', 'included');
@@ -28980,10 +29657,11 @@ const
     'object', 'data', 'has_more');
   UpdateShipmentFreeTimeRequestMembers: array[0..2] of string = (
     'demurrage_days', 'detention_days', 'basis');
-  UpdateShipmentFreeTimeResponseMembers: array[0..15] of string = (
+  UpdateShipmentFreeTimeResponseMembers: array[0..16] of string = (
     'object', 'shipment_id', 'shipment_reference', 'transport_reference', 'at_risk',
     'terms_unknown', 'demurrage', 'detention', 'active_clock', 'collect_by', 'collect_by_days_left',
-    'collect_by_calendars', 'collect_by_skipped', 'days_off', 'expected_costs', 'changes');
+    'collect_by_calendars', 'collect_by_skipped', 'days_off', 'empty_return', 'expected_costs',
+    'changes');
   ListFreeTimeAtRiskResponseMembers: array[0..2] of string = (
     'object', 'data', 'has_more');
   ListCarrierFreeTimesResponseMembers: array[0..2] of string = (
@@ -29045,8 +29723,10 @@ const
     'vessel_name', 'imo');
   RecordCfsReleaseRequestMembers: array[0..0] of string = (
     'released_on');
-  RecordErpExportRequestMembers: array[0..1] of string = (
-    'figures_version', 'erp_reference');
+  ReserveShipmentForErpRequestMembers: array[0..0] of string = (
+    'holder');
+  RecordErpExportRequestMembers: array[0..2] of string = (
+    'figures_version', 'erp_reference', 'reservation_id');
   ReportErpImportFailedRequestMembers: array[0..0] of string = (
     'errors');
   MapPackingLineArticleRequestMembers: array[0..1] of string = (
@@ -29154,6 +29834,8 @@ const
     'date', 'reason', 'name');
   UpdateShipmentFreeTimeResponseDaysOffMembers: array[0..5] of string = (
     'collect_by', 'next_usable', 'last_free_day', 'days', 'containers_in_terminal', 'waiting_cost');
+  UpdateShipmentFreeTimeResponseEmptyReturnMembers: array[0..4] of string = (
+    'date', 'delivered_on', 'unloading_mode', 'last_free_day', 'days_over');
   StartShipmentTrackingResponseCarrierMembers: array[0..1] of string = (
     'name', 'scac');
   StartShipmentTrackingResponseTrackingMembers: array[0..5] of string = (
@@ -29649,6 +30331,24 @@ begin
   Result := eirnsUnknown;
   for LValue := Succ(Low(TErpImportRetryNextStep)) to High(TErpImportRetryNextStep) do
     if ErpImportRetryNextStepTexts[LValue] = AText then
+    begin
+      Result := LValue;
+      Exit;
+    end;
+end;
+
+function ErpReservationReleaseReasonToText(AValue: TErpReservationReleaseReason): string;
+begin
+  Result := ErpReservationReleaseReasonTexts[AValue];
+end;
+
+function ErpReservationReleaseReasonFromText(const AText: string): TErpReservationReleaseReason;
+var
+  LValue: TErpReservationReleaseReason;
+begin
+  Result := errrUnknown;
+  for LValue := Succ(Low(TErpReservationReleaseReason)) to High(TErpReservationReleaseReason) do
+    if ErpReservationReleaseReasonTexts[LValue] = AText then
     begin
       Result := LValue;
       Exit;
@@ -30699,6 +31399,24 @@ begin
     end;
 end;
 
+function ShareLinkAudienceToText(AValue: TShareLinkAudience): string;
+begin
+  Result := ShareLinkAudienceTexts[AValue];
+end;
+
+function ShareLinkAudienceFromText(const AText: string): TShareLinkAudience;
+var
+  LValue: TShareLinkAudience;
+begin
+  Result := slaUnknown;
+  for LValue := Succ(Low(TShareLinkAudience)) to High(TShareLinkAudience) do
+    if ShareLinkAudienceTexts[LValue] = AText then
+    begin
+      Result := LValue;
+      Exit;
+    end;
+end;
+
 function ShipmentCargoTypeToText(AValue: TShipmentCargoType): string;
 begin
   Result := ShipmentCargoTypeTexts[AValue];
@@ -31143,6 +31861,24 @@ begin
   Result := wddwUnknown;
   for LValue := Succ(Low(TWarehouseDeliveryDayWeekday)) to High(TWarehouseDeliveryDayWeekday) do
     if WarehouseDeliveryDayWeekdayTexts[LValue] = AText then
+    begin
+      Result := LValue;
+      Exit;
+    end;
+end;
+
+function WarehouseUnloadingModeToText(AValue: TWarehouseUnloadingMode): string;
+begin
+  Result := WarehouseUnloadingModeTexts[AValue];
+end;
+
+function WarehouseUnloadingModeFromText(const AText: string): TWarehouseUnloadingMode;
+var
+  LValue: TWarehouseUnloadingMode;
+begin
+  Result := wumUnknown;
+  for LValue := Succ(Low(TWarehouseUnloadingMode)) to High(TWarehouseUnloadingMode) do
+    if WarehouseUnloadingModeTexts[LValue] = AText then
     begin
       Result := LValue;
       Exit;
@@ -33970,6 +34706,20 @@ begin
   FHasShipmentId := True;
 end;
 
+procedure TShareLink.SetAudience(AValue: TShareLinkAudience);
+begin
+  FAudience := AValue;
+  FAudienceText := ShareLinkAudienceToText(AValue);
+  FHasAudience := True;
+end;
+
+procedure TShareLink.SetAudienceText(const AValue: string);
+begin
+  FAudienceText := AValue;
+  FAudience := ShareLinkAudienceFromText(AValue);
+  FHasAudience := True;
+end;
+
 procedure TShareLink.SetCustomerReference(const AValue: string);
 begin
   FCustomerReference := AValue;
@@ -34115,6 +34865,9 @@ begin
     V := ANode.Find('shipment_id');
     if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
       Result.ShipmentId := V.AsString;
+    V := ANode.Find('audience');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.AudienceText := V.AsString;
     V := ANode.Find('customer_reference');
     if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
       Result.CustomerReference := V.AsString;
@@ -34177,6 +34930,8 @@ begin
       Result.Put('id', Trackberry.Runtime.Json.TJsonNode.NewString(FId));
     if FHasShipmentId then
       Result.Put('shipment_id', Trackberry.Runtime.Json.TJsonNode.NewString(FShipmentId));
+    if FHasAudience and (FAudienceText <> '') then
+      Result.Put('audience', Trackberry.Runtime.Json.TJsonNode.NewString(FAudienceText));
     if FHasCustomerReference then
       Result.Put('customer_reference', Trackberry.Runtime.Json.TJsonNode.NewString(FCustomerReference));
     if FHasLabel_ then
@@ -43017,6 +43772,103 @@ begin
   FHasTruckersCollectOnSaturday := True;
 end;
 
+procedure TWarehouse.SetTimezone(const AValue: string);
+begin
+  FTimezone := AValue;
+  FHasTimezone := True;
+  FTimezoneIsNull := False;
+end;
+
+procedure TWarehouse.SetTimezoneIsNull(AValue: Boolean);
+begin
+  FTimezoneIsNull := AValue;
+  if AValue then
+  begin
+    FTimezone := '';
+    FHasTimezone := True;
+  end;
+end;
+
+procedure TWarehouse.SetEffectiveTimezone(const AValue: string);
+begin
+  FEffectiveTimezone := AValue;
+  FHasEffectiveTimezone := True;
+end;
+
+procedure TWarehouse.SetReceivingWindows(AValue: Trackberry.Runtime.Json.TJsonNode);
+begin
+  if FReceivingWindows <> AValue then
+  begin
+    FReceivingWindows.Free;
+    FReceivingWindows := AValue;
+  end;
+  FHasReceivingWindows := True;
+end;
+
+procedure TWarehouse.SetTransitTimes(AValue: TObjectList<TWarehouseTransitTimes>);
+begin
+  if FTransitTimes <> AValue then
+  begin
+    FTransitTimes.Free;
+    FTransitTimes := AValue;
+  end;
+  FHasTransitTimes := True;
+end;
+
+procedure TWarehouse.SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+begin
+  FUnloadingMode := AValue;
+  FUnloadingModeText := WarehouseUnloadingModeToText(AValue);
+  FHasUnloadingMode := True;
+  FUnloadingModeIsNull := False;
+end;
+
+procedure TWarehouse.SetUnloadingModeText(const AValue: string);
+begin
+  FUnloadingModeText := AValue;
+  FUnloadingMode := WarehouseUnloadingModeFromText(AValue);
+  FHasUnloadingMode := True;
+  FUnloadingModeIsNull := False;
+end;
+
+procedure TWarehouse.SetUnloadingModeIsNull(AValue: Boolean);
+begin
+  FUnloadingModeIsNull := AValue;
+  if AValue then
+  begin
+    FUnloadingMode := wumUnknown;
+    FUnloadingModeText := '';
+    FHasUnloadingMode := True;
+  end;
+end;
+
+procedure TWarehouse.SetEmptyCollectionDays(AValue: Int64);
+begin
+  FEmptyCollectionDays := AValue;
+  FHasEmptyCollectionDays := True;
+  FEmptyCollectionDaysIsNull := False;
+end;
+
+procedure TWarehouse.SetEmptyCollectionDaysIsNull(AValue: Boolean);
+begin
+  FEmptyCollectionDaysIsNull := AValue;
+  if AValue then
+  begin
+    FEmptyCollectionDays := 0;
+    FHasEmptyCollectionDays := True;
+  end;
+end;
+
+procedure TWarehouse.SetDeliveryInstructions(AValue: TWarehouseDeliveryInstructions);
+begin
+  if FDeliveryInstructions <> AValue then
+  begin
+    FDeliveryInstructions.Free;
+    FDeliveryInstructions := AValue;
+  end;
+  FHasDeliveryInstructions := True;
+end;
+
 procedure TWarehouse.SetErpCode(const AValue: string);
 begin
   FErpCode := AValue;
@@ -43054,6 +43906,9 @@ end;
 
 destructor TWarehouse.Destroy;
 begin
+  FReceivingWindows.Free;
+  FTransitTimes.Free;
+  FDeliveryInstructions.Free;
   FAdditionalProperties.Free;
   inherited Destroy;
 end;
@@ -43128,6 +43983,42 @@ begin
     V := ANode.Find('truckers_collect_on_saturday');
     if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
       Result.TruckersCollectOnSaturday := V.AsBoolean;
+    V := ANode.Find('timezone');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.TimezoneIsNull := True
+      else
+        Result.Timezone := V.AsString;
+    end;
+    V := ANode.Find('effective_timezone');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.EffectiveTimezone := V.AsString;
+    V := ANode.Find('receiving_windows');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.ReceivingWindows := V.Clone;
+    V := ANode.Find('transit_times');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.TransitTimes := WarehouseTransitTimesListFromJson(V);
+    V := ANode.Find('unloading_mode');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.UnloadingModeIsNull := True
+      else
+        Result.UnloadingModeText := V.AsString;
+    end;
+    V := ANode.Find('empty_collection_days');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.EmptyCollectionDaysIsNull := True
+      else
+        Result.EmptyCollectionDays := V.AsInt64;
+    end;
+    V := ANode.Find('delivery_instructions');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.DeliveryInstructions := TWarehouseDeliveryInstructions.FromJson(V);
     V := ANode.Find('erp_code');
     if V <> nil then
     begin
@@ -43202,6 +44093,35 @@ begin
       Result.Put('effective_holiday_region', Trackberry.Runtime.Json.TJsonNode.NewString(FEffectiveHolidayRegion));
     if FHasTruckersCollectOnSaturday then
       Result.Put('truckers_collect_on_saturday', Trackberry.Runtime.Json.TJsonNode.NewBoolean(FTruckersCollectOnSaturday));
+    if FHasTimezone then
+    begin
+      if FTimezoneIsNull then
+        Result.Put('timezone', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('timezone', Trackberry.Runtime.Json.TJsonNode.NewString(FTimezone));
+    end;
+    if FHasEffectiveTimezone then
+      Result.Put('effective_timezone', Trackberry.Runtime.Json.TJsonNode.NewString(FEffectiveTimezone));
+    if FHasReceivingWindows and (FReceivingWindows <> nil) then
+      Result.Put('receiving_windows', FReceivingWindows.Clone);
+    if FHasTransitTimes and (FTransitTimes <> nil) then
+      Result.Put('transit_times', WarehouseTransitTimesListToJson(FTransitTimes));
+    if FHasUnloadingMode then
+    begin
+      if FUnloadingModeIsNull then
+        Result.Put('unloading_mode', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else if (FUnloadingModeText <> '') then
+        Result.Put('unloading_mode', Trackberry.Runtime.Json.TJsonNode.NewString(FUnloadingModeText));
+    end;
+    if FHasEmptyCollectionDays then
+    begin
+      if FEmptyCollectionDaysIsNull then
+        Result.Put('empty_collection_days', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('empty_collection_days', Trackberry.Runtime.Json.TJsonNode.NewInt64(FEmptyCollectionDays));
+    end;
+    if FHasDeliveryInstructions and (FDeliveryInstructions <> nil) then
+      Result.Put('delivery_instructions', FDeliveryInstructions.ToJson);
     if FHasErpCode then
     begin
       if FErpCodeIsNull then
@@ -45234,6 +46154,28 @@ begin
   end;
 end;
 
+procedure TFreeTimeSummary.SetEmptyReturn(AValue: TFreeTimeSummaryEmptyReturn);
+begin
+  if FEmptyReturn <> AValue then
+  begin
+    FEmptyReturn.Free;
+    FEmptyReturn := AValue;
+  end;
+  FHasEmptyReturn := True;
+  FEmptyReturnIsNull := False;
+end;
+
+procedure TFreeTimeSummary.SetEmptyReturnIsNull(AValue: Boolean);
+begin
+  FEmptyReturnIsNull := AValue;
+  if AValue then
+  begin
+    FEmptyReturn.Free;
+    FEmptyReturn := nil;
+    FHasEmptyReturn := True;
+  end;
+end;
+
 procedure TFreeTimeSummary.SetExpectedCosts(AValue: TExpectedCosts);
 begin
   if FExpectedCosts <> AValue then
@@ -45263,6 +46205,7 @@ begin
   FActiveClock.Free;
   FCollectBySkipped.Free;
   FDaysOff.Free;
+  FEmptyReturn.Free;
   FExpectedCosts.Free;
   FAdditionalProperties.Free;
   inherited Destroy;
@@ -45362,6 +46305,14 @@ begin
       else
         Result.DaysOff := TFreeTimeSummaryDaysOff.FromJson(V);
     end;
+    V := ANode.Find('empty_return');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.EmptyReturnIsNull := True
+      else
+        Result.EmptyReturn := TFreeTimeSummaryEmptyReturn.FromJson(V);
+    end;
     V := ANode.Find('expected_costs');
     if V <> nil then
     begin
@@ -45447,6 +46398,13 @@ begin
         Result.Put('days_off', Trackberry.Runtime.Json.TJsonNode.NewNull)
       else
         Result.Put('days_off', FDaysOff.ToJson);
+    end;
+    if FHasEmptyReturn then
+    begin
+      if FEmptyReturnIsNull or (FEmptyReturn = nil) then
+        Result.Put('empty_return', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('empty_return', FEmptyReturn.ToJson);
     end;
     if FHasExpectedCosts then
     begin
@@ -53025,6 +53983,28 @@ begin
   end;
 end;
 
+procedure TErpConsignment.SetReservation(AValue: TErpReservation);
+begin
+  if FReservation <> AValue then
+  begin
+    FReservation.Free;
+    FReservation := AValue;
+  end;
+  FHasReservation := True;
+  FReservationIsNull := False;
+end;
+
+procedure TErpConsignment.SetReservationIsNull(AValue: Boolean);
+begin
+  FReservationIsNull := AValue;
+  if AValue then
+  begin
+    FReservation.Free;
+    FReservation := nil;
+    FHasReservation := True;
+  end;
+end;
+
 procedure TErpConsignment.SetFiguresVersion(const AValue: string);
 begin
   FFiguresVersion := AValue;
@@ -53224,6 +54204,7 @@ end;
 
 destructor TErpConsignment.Destroy;
 begin
+  FReservation.Free;
   FSupplier.Free;
   FSupplierInvoices.Free;
   FChangesSinceExport.Free;
@@ -53275,6 +54256,14 @@ begin
         Result.ExportedAtIsNull := True
       else
         Result.ExportedAtText := V.AsString;
+    end;
+    V := ANode.Find('reservation');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReservationIsNull := True
+      else
+        Result.Reservation := TErpReservation.FromJson(V);
     end;
     V := ANode.Find('figures_version');
     if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
@@ -53379,6 +54368,13 @@ begin
         Result.Put('exported_at', Trackberry.Runtime.Json.TJsonNode.NewNull)
       else if (FExportedAtText <> '') then
         Result.Put('exported_at', Trackberry.Runtime.Json.TJsonNode.NewString(FExportedAtText));
+    end;
+    if FHasReservation then
+    begin
+      if FReservationIsNull or (FReservation = nil) then
+        Result.Put('reservation', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('reservation', FReservation.ToJson);
     end;
     if FHasFiguresVersion then
       Result.Put('figures_version', Trackberry.Runtime.Json.TJsonNode.NewString(FFiguresVersion));
@@ -55595,6 +56591,206 @@ begin
   end;
 end;
 
+{ TErpReservation }
+
+procedure TErpReservation.SetObject_(const AValue: string);
+begin
+  FObject_ := AValue;
+  FHasObject_ := True;
+end;
+
+procedure TErpReservation.SetId(const AValue: string);
+begin
+  FId := AValue;
+  FHasId := True;
+end;
+
+procedure TErpReservation.SetShipmentId(const AValue: string);
+begin
+  FShipmentId := AValue;
+  FHasShipmentId := True;
+end;
+
+procedure TErpReservation.SetHolder(const AValue: string);
+begin
+  FHolder := AValue;
+  FHasHolder := True;
+end;
+
+procedure TErpReservation.SetReservedAt(AValue: TDateTime);
+begin
+  FReservedAt := AValue;
+  FReservedAtText := Trackberry.Runtime.Types.FormatIso8601(AValue);
+  FReservedAtIsValid := True;
+  FHasReservedAt := True;
+end;
+
+procedure TErpReservation.SetReservedAtText(const AValue: string);
+begin
+  FReservedAtText := AValue;
+  FReservedAtIsValid := Trackberry.Runtime.Types.TryParseIso8601(AValue, FReservedAt);
+  FHasReservedAt := True;
+end;
+
+procedure TErpReservation.SetReleasedAt(AValue: TDateTime);
+begin
+  FReleasedAt := AValue;
+  FReleasedAtText := Trackberry.Runtime.Types.FormatIso8601(AValue);
+  FReleasedAtIsValid := True;
+  FHasReleasedAt := True;
+  FReleasedAtIsNull := False;
+end;
+
+procedure TErpReservation.SetReleasedAtText(const AValue: string);
+begin
+  FReleasedAtText := AValue;
+  FReleasedAtIsValid := Trackberry.Runtime.Types.TryParseIso8601(AValue, FReleasedAt);
+  FHasReleasedAt := True;
+  FReleasedAtIsNull := False;
+end;
+
+procedure TErpReservation.SetReleasedAtIsNull(AValue: Boolean);
+begin
+  FReleasedAtIsNull := AValue;
+  if AValue then
+  begin
+    FReleasedAt := 0;
+    FReleasedAtText := '';
+    FReleasedAtIsValid := False;
+    FHasReleasedAt := True;
+  end;
+end;
+
+procedure TErpReservation.SetReleaseReason(AValue: TErpReservationReleaseReason);
+begin
+  FReleaseReason := AValue;
+  FReleaseReasonText := ErpReservationReleaseReasonToText(AValue);
+  FHasReleaseReason := True;
+  FReleaseReasonIsNull := False;
+end;
+
+procedure TErpReservation.SetReleaseReasonText(const AValue: string);
+begin
+  FReleaseReasonText := AValue;
+  FReleaseReason := ErpReservationReleaseReasonFromText(AValue);
+  FHasReleaseReason := True;
+  FReleaseReasonIsNull := False;
+end;
+
+procedure TErpReservation.SetReleaseReasonIsNull(AValue: Boolean);
+begin
+  FReleaseReasonIsNull := AValue;
+  if AValue then
+  begin
+    FReleaseReason := errrUnknown;
+    FReleaseReasonText := '';
+    FHasReleaseReason := True;
+  end;
+end;
+
+destructor TErpReservation.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TErpReservation.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TErpReservation.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TErpReservation;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TErpReservation.Create;
+  try
+    V := ANode.Find('object');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Object_ := V.AsString;
+    V := ANode.Find('id');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Id := V.AsString;
+    V := ANode.Find('shipment_id');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.ShipmentId := V.AsString;
+    V := ANode.Find('holder');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Holder := V.AsString;
+    V := ANode.Find('reserved_at');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.ReservedAtText := V.AsString;
+    V := ANode.Find('released_at');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReleasedAtIsNull := True
+      else
+        Result.ReleasedAtText := V.AsString;
+    end;
+    V := ANode.Find('release_reason');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReleaseReasonIsNull := True
+      else
+        Result.ReleaseReasonText := V.AsString;
+    end;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), ErpReservationMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TErpReservation.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasObject_ then
+      Result.Put('object', Trackberry.Runtime.Json.TJsonNode.NewString(FObject_));
+    if FHasId then
+      Result.Put('id', Trackberry.Runtime.Json.TJsonNode.NewString(FId));
+    if FHasShipmentId then
+      Result.Put('shipment_id', Trackberry.Runtime.Json.TJsonNode.NewString(FShipmentId));
+    if FHasHolder then
+      Result.Put('holder', Trackberry.Runtime.Json.TJsonNode.NewString(FHolder));
+    if FHasReservedAt and (FReservedAtText <> '') then
+      Result.Put('reserved_at', Trackberry.Runtime.Json.TJsonNode.NewString(FReservedAtText));
+    if FHasReleasedAt then
+    begin
+      if FReleasedAtIsNull then
+        Result.Put('released_at', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else if (FReleasedAtText <> '') then
+        Result.Put('released_at', Trackberry.Runtime.Json.TJsonNode.NewString(FReleasedAtText));
+    end;
+    if FHasReleaseReason then
+    begin
+      if FReleaseReasonIsNull then
+        Result.Put('release_reason', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else if (FReleaseReasonText <> '') then
+        Result.Put('release_reason', Trackberry.Runtime.Json.TJsonNode.NewString(FReleaseReasonText));
+    end;
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { TErpImportReport }
 
 procedure TErpImportReport.SetObject_(const AValue: string);
@@ -56135,8 +57331,31 @@ begin
   FHasReviewStatus := True;
 end;
 
+procedure TErpExport.SetReservation(AValue: TErpReservation);
+begin
+  if FReservation <> AValue then
+  begin
+    FReservation.Free;
+    FReservation := AValue;
+  end;
+  FHasReservation := True;
+  FReservationIsNull := False;
+end;
+
+procedure TErpExport.SetReservationIsNull(AValue: Boolean);
+begin
+  FReservationIsNull := AValue;
+  if AValue then
+  begin
+    FReservation.Free;
+    FReservation := nil;
+    FHasReservation := True;
+  end;
+end;
+
 destructor TErpExport.Destroy;
 begin
+  FReservation.Free;
   FAdditionalProperties.Free;
   inherited Destroy;
 end;
@@ -56183,6 +57402,14 @@ begin
     V := ANode.Find('review_status');
     if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
       Result.ReviewStatus := V.AsString;
+    V := ANode.Find('reservation');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReservationIsNull := True
+      else
+        Result.Reservation := TErpReservation.FromJson(V);
+    end;
     for I := 0 to ANode.Count - 1 do
       if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), ErpExportMembers) then
         Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
@@ -56218,6 +57445,13 @@ begin
     end;
     if FHasReviewStatus then
       Result.Put('review_status', Trackberry.Runtime.Json.TJsonNode.NewString(FReviewStatus));
+    if FHasReservation then
+    begin
+      if FReservationIsNull or (FReservation = nil) then
+        Result.Put('reservation', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('reservation', FReservation.ToJson);
+    end;
     if FAdditionalProperties <> nil then
       for I := 0 to FAdditionalProperties.Count - 1 do
         Result.Put(FAdditionalProperties.Names(I),
@@ -60347,6 +61581,235 @@ begin
   end;
 end;
 
+{ TWarehouseTransitTimes }
+
+procedure TWarehouseTransitTimes.SetPort(const AValue: string);
+begin
+  FPort := AValue;
+  FHasPort := True;
+end;
+
+procedure TWarehouseTransitTimes.SetDays(AValue: Int64);
+begin
+  FDays := AValue;
+  FHasDays := True;
+end;
+
+destructor TWarehouseTransitTimes.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TWarehouseTransitTimes.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TWarehouseTransitTimes.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TWarehouseTransitTimes;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TWarehouseTransitTimes.Create;
+  try
+    V := ANode.Find('port');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Port := V.AsString;
+    V := ANode.Find('days');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Days := V.AsInt64;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), WarehouseTransitTimesMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TWarehouseTransitTimes.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasPort then
+      Result.Put('port', Trackberry.Runtime.Json.TJsonNode.NewString(FPort));
+    if FHasDays then
+      Result.Put('days', Trackberry.Runtime.Json.TJsonNode.NewInt64(FDays));
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ TWarehouseDeliveryInstructions }
+
+procedure TWarehouseDeliveryInstructions.SetSlotBookingRequired(AValue: Boolean);
+begin
+  FSlotBookingRequired := AValue;
+  FHasSlotBookingRequired := True;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetContact(const AValue: string);
+begin
+  FContact := AValue;
+  FHasContact := True;
+  FContactIsNull := False;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetContactIsNull(AValue: Boolean);
+begin
+  FContactIsNull := AValue;
+  if AValue then
+  begin
+    FContact := '';
+    FHasContact := True;
+  end;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetReference(const AValue: string);
+begin
+  FReference := AValue;
+  FHasReference := True;
+  FReferenceIsNull := False;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetReferenceIsNull(AValue: Boolean);
+begin
+  FReferenceIsNull := AValue;
+  if AValue then
+  begin
+    FReference := '';
+    FHasReference := True;
+  end;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetNotes(const AValue: string);
+begin
+  FNotes := AValue;
+  FHasNotes := True;
+  FNotesIsNull := False;
+end;
+
+procedure TWarehouseDeliveryInstructions.SetNotesIsNull(AValue: Boolean);
+begin
+  FNotesIsNull := AValue;
+  if AValue then
+  begin
+    FNotes := '';
+    FHasNotes := True;
+  end;
+end;
+
+destructor TWarehouseDeliveryInstructions.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TWarehouseDeliveryInstructions.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TWarehouseDeliveryInstructions.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TWarehouseDeliveryInstructions;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TWarehouseDeliveryInstructions.Create;
+  try
+    V := ANode.Find('slot_booking_required');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.SlotBookingRequired := V.AsBoolean;
+    V := ANode.Find('contact');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ContactIsNull := True
+      else
+        Result.Contact := V.AsString;
+    end;
+    V := ANode.Find('reference');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReferenceIsNull := True
+      else
+        Result.Reference := V.AsString;
+    end;
+    V := ANode.Find('notes');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.NotesIsNull := True
+      else
+        Result.Notes := V.AsString;
+    end;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), WarehouseDeliveryInstructionsMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TWarehouseDeliveryInstructions.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasSlotBookingRequired then
+      Result.Put('slot_booking_required', Trackberry.Runtime.Json.TJsonNode.NewBoolean(FSlotBookingRequired));
+    if FHasContact then
+    begin
+      if FContactIsNull then
+        Result.Put('contact', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('contact', Trackberry.Runtime.Json.TJsonNode.NewString(FContact));
+    end;
+    if FHasReference then
+    begin
+      if FReferenceIsNull then
+        Result.Put('reference', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('reference', Trackberry.Runtime.Json.TJsonNode.NewString(FReference));
+    end;
+    if FHasNotes then
+    begin
+      if FNotesIsNull then
+        Result.Put('notes', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('notes', Trackberry.Runtime.Json.TJsonNode.NewString(FNotes));
+    end;
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { TShipmentMapDataRouteSegments }
 
 procedure TShipmentMapDataRouteSegments.SetPath(AValue: TObjectList<TMapPoint>);
@@ -61219,6 +62682,191 @@ begin
         Result.Put('waiting_cost', Trackberry.Runtime.Json.TJsonNode.NewNull)
       else
         Result.Put('waiting_cost', FWaitingCost.ToJson);
+    end;
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+{ TFreeTimeSummaryEmptyReturn }
+
+procedure TFreeTimeSummaryEmptyReturn.SetDate(AValue: TDate);
+begin
+  FDate := Trunc(AValue);
+  FDateText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FDateIsValid := True;
+  FHasDate := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetDateText(const AValue: string);
+begin
+  FDateText := AValue;
+  FDateIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FDate);
+  FHasDate := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetDeliveredOn(AValue: TDate);
+begin
+  FDeliveredOn := Trunc(AValue);
+  FDeliveredOnText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FDeliveredOnIsValid := True;
+  FHasDeliveredOn := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetDeliveredOnText(const AValue: string);
+begin
+  FDeliveredOnText := AValue;
+  FDeliveredOnIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FDeliveredOn);
+  FHasDeliveredOn := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+begin
+  FUnloadingMode := AValue;
+  FUnloadingModeText := WarehouseUnloadingModeToText(AValue);
+  FHasUnloadingMode := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetUnloadingModeText(const AValue: string);
+begin
+  FUnloadingModeText := AValue;
+  FUnloadingMode := WarehouseUnloadingModeFromText(AValue);
+  FHasUnloadingMode := True;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetLastFreeDay(AValue: TDate);
+begin
+  FLastFreeDay := Trunc(AValue);
+  FLastFreeDayText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FLastFreeDayIsValid := True;
+  FHasLastFreeDay := True;
+  FLastFreeDayIsNull := False;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetLastFreeDayText(const AValue: string);
+begin
+  FLastFreeDayText := AValue;
+  FLastFreeDayIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FLastFreeDay);
+  FHasLastFreeDay := True;
+  FLastFreeDayIsNull := False;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetLastFreeDayIsNull(AValue: Boolean);
+begin
+  FLastFreeDayIsNull := AValue;
+  if AValue then
+  begin
+    FLastFreeDay := 0;
+    FLastFreeDayText := '';
+    FLastFreeDayIsValid := False;
+    FHasLastFreeDay := True;
+  end;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetDaysOver(AValue: Int64);
+begin
+  FDaysOver := AValue;
+  FHasDaysOver := True;
+  FDaysOverIsNull := False;
+end;
+
+procedure TFreeTimeSummaryEmptyReturn.SetDaysOverIsNull(AValue: Boolean);
+begin
+  FDaysOverIsNull := AValue;
+  if AValue then
+  begin
+    FDaysOver := 0;
+    FHasDaysOver := True;
+  end;
+end;
+
+destructor TFreeTimeSummaryEmptyReturn.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TFreeTimeSummaryEmptyReturn.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TFreeTimeSummaryEmptyReturn.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TFreeTimeSummaryEmptyReturn;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TFreeTimeSummaryEmptyReturn.Create;
+  try
+    V := ANode.Find('date');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.DateText := V.AsString;
+    V := ANode.Find('delivered_on');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.DeliveredOnText := V.AsString;
+    V := ANode.Find('unloading_mode');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.UnloadingModeText := V.AsString;
+    V := ANode.Find('last_free_day');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.LastFreeDayIsNull := True
+      else
+        Result.LastFreeDayText := V.AsString;
+    end;
+    V := ANode.Find('days_over');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.DaysOverIsNull := True
+      else
+        Result.DaysOver := V.AsInt64;
+    end;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), FreeTimeSummaryEmptyReturnMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TFreeTimeSummaryEmptyReturn.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasDate and (FDateText <> '') then
+      Result.Put('date', Trackberry.Runtime.Json.TJsonNode.NewString(FDateText));
+    if FHasDeliveredOn and (FDeliveredOnText <> '') then
+      Result.Put('delivered_on', Trackberry.Runtime.Json.TJsonNode.NewString(FDeliveredOnText));
+    if FHasUnloadingMode and (FUnloadingModeText <> '') then
+      Result.Put('unloading_mode', Trackberry.Runtime.Json.TJsonNode.NewString(FUnloadingModeText));
+    if FHasLastFreeDay then
+    begin
+      if FLastFreeDayIsNull then
+        Result.Put('last_free_day', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else if (FLastFreeDayText <> '') then
+        Result.Put('last_free_day', Trackberry.Runtime.Json.TJsonNode.NewString(FLastFreeDayText));
+    end;
+    if FHasDaysOver then
+    begin
+      if FDaysOverIsNull then
+        Result.Put('days_over', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('days_over', Trackberry.Runtime.Json.TJsonNode.NewInt64(FDaysOver));
     end;
     if FAdditionalProperties <> nil then
       for I := 0 to FAdditionalProperties.Count - 1 do
@@ -67972,6 +69620,28 @@ begin
   end;
 end;
 
+procedure TUpdateShipmentFreeTimeResponse.SetEmptyReturn(AValue: TUpdateShipmentFreeTimeResponseEmptyReturn);
+begin
+  if FEmptyReturn <> AValue then
+  begin
+    FEmptyReturn.Free;
+    FEmptyReturn := AValue;
+  end;
+  FHasEmptyReturn := True;
+  FEmptyReturnIsNull := False;
+end;
+
+procedure TUpdateShipmentFreeTimeResponse.SetEmptyReturnIsNull(AValue: Boolean);
+begin
+  FEmptyReturnIsNull := AValue;
+  if AValue then
+  begin
+    FEmptyReturn.Free;
+    FEmptyReturn := nil;
+    FHasEmptyReturn := True;
+  end;
+end;
+
 procedure TUpdateShipmentFreeTimeResponse.SetExpectedCosts(AValue: TExpectedCosts);
 begin
   if FExpectedCosts <> AValue then
@@ -68011,6 +69681,7 @@ begin
   FActiveClock.Free;
   FCollectBySkipped.Free;
   FDaysOff.Free;
+  FEmptyReturn.Free;
   FExpectedCosts.Free;
   FChanges.Free;
   FAdditionalProperties.Free;
@@ -68111,6 +69782,14 @@ begin
       else
         Result.DaysOff := TUpdateShipmentFreeTimeResponseDaysOff.FromJson(V);
     end;
+    V := ANode.Find('empty_return');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.EmptyReturnIsNull := True
+      else
+        Result.EmptyReturn := TUpdateShipmentFreeTimeResponseEmptyReturn.FromJson(V);
+    end;
     V := ANode.Find('expected_costs');
     if V <> nil then
     begin
@@ -68199,6 +69878,13 @@ begin
         Result.Put('days_off', Trackberry.Runtime.Json.TJsonNode.NewNull)
       else
         Result.Put('days_off', FDaysOff.ToJson);
+    end;
+    if FHasEmptyReturn then
+    begin
+      if FEmptyReturnIsNull or (FEmptyReturn = nil) then
+        Result.Put('empty_return', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('empty_return', FEmptyReturn.ToJson);
     end;
     if FHasExpectedCosts then
     begin
@@ -73302,6 +74988,67 @@ begin
   end;
 end;
 
+{ TReserveShipmentForErpRequest }
+
+procedure TReserveShipmentForErpRequest.SetHolder(const AValue: string);
+begin
+  FHolder := AValue;
+  FHasHolder := True;
+end;
+
+destructor TReserveShipmentForErpRequest.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TReserveShipmentForErpRequest.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TReserveShipmentForErpRequest.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TReserveShipmentForErpRequest;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TReserveShipmentForErpRequest.Create;
+  try
+    V := ANode.Find('holder');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.Holder := V.AsString;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), ReserveShipmentForErpRequestMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TReserveShipmentForErpRequest.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasHolder then
+      Result.Put('holder', Trackberry.Runtime.Json.TJsonNode.NewString(FHolder));
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { TRecordErpExportRequest }
 
 procedure TRecordErpExportRequest.SetFiguresVersion(const AValue: string);
@@ -73324,6 +75071,23 @@ begin
   begin
     FErpReference := '';
     FHasErpReference := True;
+  end;
+end;
+
+procedure TRecordErpExportRequest.SetReservationId(const AValue: string);
+begin
+  FReservationId := AValue;
+  FHasReservationId := True;
+  FReservationIdIsNull := False;
+end;
+
+procedure TRecordErpExportRequest.SetReservationIdIsNull(AValue: Boolean);
+begin
+  FReservationIdIsNull := AValue;
+  if AValue then
+  begin
+    FReservationId := '';
+    FHasReservationId := True;
   end;
 end;
 
@@ -73361,6 +75125,14 @@ begin
       else
         Result.ErpReference := V.AsString;
     end;
+    V := ANode.Find('reservation_id');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.ReservationIdIsNull := True
+      else
+        Result.ReservationId := V.AsString;
+    end;
     for I := 0 to ANode.Count - 1 do
       if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), RecordErpExportRequestMembers) then
         Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
@@ -73384,6 +75156,13 @@ begin
         Result.Put('erp_reference', Trackberry.Runtime.Json.TJsonNode.NewNull)
       else
         Result.Put('erp_reference', Trackberry.Runtime.Json.TJsonNode.NewString(FErpReference));
+    end;
+    if FHasReservationId then
+    begin
+      if FReservationIdIsNull then
+        Result.Put('reservation_id', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('reservation_id', Trackberry.Runtime.Json.TJsonNode.NewString(FReservationId));
     end;
     if FAdditionalProperties <> nil then
       for I := 0 to FAdditionalProperties.Count - 1 do
@@ -81532,6 +83311,191 @@ begin
   end;
 end;
 
+{ TUpdateShipmentFreeTimeResponseEmptyReturn }
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDate(AValue: TDate);
+begin
+  FDate := Trunc(AValue);
+  FDateText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FDateIsValid := True;
+  FHasDate := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDateText(const AValue: string);
+begin
+  FDateText := AValue;
+  FDateIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FDate);
+  FHasDate := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDeliveredOn(AValue: TDate);
+begin
+  FDeliveredOn := Trunc(AValue);
+  FDeliveredOnText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FDeliveredOnIsValid := True;
+  FHasDeliveredOn := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDeliveredOnText(const AValue: string);
+begin
+  FDeliveredOnText := AValue;
+  FDeliveredOnIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FDeliveredOn);
+  FHasDeliveredOn := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetUnloadingMode(AValue: TWarehouseUnloadingMode);
+begin
+  FUnloadingMode := AValue;
+  FUnloadingModeText := WarehouseUnloadingModeToText(AValue);
+  FHasUnloadingMode := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetUnloadingModeText(const AValue: string);
+begin
+  FUnloadingModeText := AValue;
+  FUnloadingMode := WarehouseUnloadingModeFromText(AValue);
+  FHasUnloadingMode := True;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetLastFreeDay(AValue: TDate);
+begin
+  FLastFreeDay := Trunc(AValue);
+  FLastFreeDayText := Trackberry.Runtime.Types.FormatIsoDate(AValue);
+  FLastFreeDayIsValid := True;
+  FHasLastFreeDay := True;
+  FLastFreeDayIsNull := False;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetLastFreeDayText(const AValue: string);
+begin
+  FLastFreeDayText := AValue;
+  FLastFreeDayIsValid := Trackberry.Runtime.Types.TryParseIsoDate(AValue, FLastFreeDay);
+  FHasLastFreeDay := True;
+  FLastFreeDayIsNull := False;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetLastFreeDayIsNull(AValue: Boolean);
+begin
+  FLastFreeDayIsNull := AValue;
+  if AValue then
+  begin
+    FLastFreeDay := 0;
+    FLastFreeDayText := '';
+    FLastFreeDayIsValid := False;
+    FHasLastFreeDay := True;
+  end;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDaysOver(AValue: Int64);
+begin
+  FDaysOver := AValue;
+  FHasDaysOver := True;
+  FDaysOverIsNull := False;
+end;
+
+procedure TUpdateShipmentFreeTimeResponseEmptyReturn.SetDaysOverIsNull(AValue: Boolean);
+begin
+  FDaysOverIsNull := AValue;
+  if AValue then
+  begin
+    FDaysOver := 0;
+    FHasDaysOver := True;
+  end;
+end;
+
+destructor TUpdateShipmentFreeTimeResponseEmptyReturn.Destroy;
+begin
+  FAdditionalProperties.Free;
+  inherited Destroy;
+end;
+
+function TUpdateShipmentFreeTimeResponseEmptyReturn.GetAdditionalProperties: Trackberry.Runtime.Json.TJsonNode;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  Result := FAdditionalProperties;
+end;
+
+class function TUpdateShipmentFreeTimeResponseEmptyReturn.FromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TUpdateShipmentFreeTimeResponseEmptyReturn;
+var
+  V: Trackberry.Runtime.Json.TJsonNode;
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> Trackberry.Runtime.Json.jkObject) then
+    Exit;
+  Result := TUpdateShipmentFreeTimeResponseEmptyReturn.Create;
+  try
+    V := ANode.Find('date');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.DateText := V.AsString;
+    V := ANode.Find('delivered_on');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.DeliveredOnText := V.AsString;
+    V := ANode.Find('unloading_mode');
+    if (V <> nil) and (V.Kind <> Trackberry.Runtime.Json.jkNull) then
+      Result.UnloadingModeText := V.AsString;
+    V := ANode.Find('last_free_day');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.LastFreeDayIsNull := True
+      else
+        Result.LastFreeDayText := V.AsString;
+    end;
+    V := ANode.Find('days_over');
+    if V <> nil then
+    begin
+      if V.Kind = Trackberry.Runtime.Json.jkNull then
+        Result.DaysOverIsNull := True
+      else
+        Result.DaysOver := V.AsInt64;
+    end;
+    for I := 0 to ANode.Count - 1 do
+      if not Trackberry.Runtime.Json.IsKnownMember(ANode.Names(I), UpdateShipmentFreeTimeResponseEmptyReturnMembers) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TUpdateShipmentFreeTimeResponseEmptyReturn.ToJson: Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewObject;
+  try
+    if FHasDate and (FDateText <> '') then
+      Result.Put('date', Trackberry.Runtime.Json.TJsonNode.NewString(FDateText));
+    if FHasDeliveredOn and (FDeliveredOnText <> '') then
+      Result.Put('delivered_on', Trackberry.Runtime.Json.TJsonNode.NewString(FDeliveredOnText));
+    if FHasUnloadingMode and (FUnloadingModeText <> '') then
+      Result.Put('unloading_mode', Trackberry.Runtime.Json.TJsonNode.NewString(FUnloadingModeText));
+    if FHasLastFreeDay then
+    begin
+      if FLastFreeDayIsNull then
+        Result.Put('last_free_day', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else if (FLastFreeDayText <> '') then
+        Result.Put('last_free_day', Trackberry.Runtime.Json.TJsonNode.NewString(FLastFreeDayText));
+    end;
+    if FHasDaysOver then
+    begin
+      if FDaysOverIsNull then
+        Result.Put('days_over', Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Put('days_over', Trackberry.Runtime.Json.TJsonNode.NewInt64(FDaysOver));
+    end;
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
 { TStartShipmentTrackingResponseCarrier }
 
 procedure TStartShipmentTrackingResponseCarrier.SetName(const AValue: string);
@@ -85621,6 +87585,42 @@ begin
 end;
 
 function FreeTimeTariffIncludedListToJson(AList: TObjectList<TFreeTimeTariffIncluded>): Trackberry.Runtime.Json.TJsonNode;
+var
+  I: Integer;
+begin
+  Result := Trackberry.Runtime.Json.TJsonNode.NewArray;
+  try
+    for I := 0 to AList.Count - 1 do
+      if AList[I] = nil then
+        Result.Add(Trackberry.Runtime.Json.TJsonNode.NewNull)
+      else
+        Result.Add(AList[I].ToJson);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function WarehouseTransitTimesListFromJson(ANode: Trackberry.Runtime.Json.TJsonNode): TObjectList<TWarehouseTransitTimes>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind = Trackberry.Runtime.Json.jkNull) then
+    Exit;
+  if ANode.Kind <> Trackberry.Runtime.Json.jkArray then
+    raise Trackberry.Runtime.Json.EJsonError.Create(Trackberry.Runtime.Types.ErrorText('expected a JSON array'));
+  Result := TObjectList<TWarehouseTransitTimes>.Create(True);
+  try
+    for I := 0 to ANode.Count - 1 do
+      Result.Add(TWarehouseTransitTimes.FromJson(ANode.Items(I)));
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function WarehouseTransitTimesListToJson(AList: TObjectList<TWarehouseTransitTimes>): Trackberry.Runtime.Json.TJsonNode;
 var
   I: Integer;
 begin

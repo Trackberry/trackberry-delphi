@@ -164,11 +164,50 @@ begin
   Body := TRecordErpExportRequest.Create;
   try
     Body.FiguresVersion := 'fv_example';
+    Body.ReservationId := 'erv_31';
     Res := Client.ShipmentActions.RecordErpExport('shp_812', Body);
     try
       Check(Res.ReviewStatus <> '', 'review status');
     finally
       Res.Free;
+    end;
+  finally
+    Body.Free;
+    Client.Free;
+    Transport.Free;
+  end;
+end;
+
+procedure TestErpReservation;
+var
+  Transport: TPreferTransport;
+  Client: TTrackberryClient;
+  Body: TReserveShipmentForErpRequest;
+  Reserved, Released: TErpReservation;
+begin
+  if BaseUrl = '' then
+  begin
+    Skip('TRACKBERRY_BASE_URL is not set');
+    Exit;
+  end;
+  Transport := TPreferTransport.Create;
+  Client := NewClient(Transport);
+  Body := TReserveShipmentForErpRequest.Create;
+  try
+    Body.Holder := 'OFFICE-PC-2';
+    Reserved := Client.ShipmentActions.ReserveShipmentForErp('shp_812', Body);
+    try
+      Check(Reserved.Id = 'erv_31', 'reservation id');
+      Check(Reserved.Holder = 'OFFICE-PC-2', 'holder');
+      Check(Reserved.ReleasedAtIsNull, 'the reservation is open');
+      Released := Client.ShipmentActions.ReleaseErpReservation('shp_812', Reserved.Id);
+      try
+        Check(Released.ReleaseReason = errrReleased, 'release reason');
+      finally
+        Released.Free;
+      end;
+    finally
+      Reserved.Free;
     end;
   finally
     Body.Free;
@@ -301,6 +340,7 @@ begin
   RunTest('smoke: list shipments by erp_status and updated_after', TestListShipments);
   RunTest('smoke: read an ERP consignment', TestErpConsignment);
   RunTest('smoke: record an ERP export', TestRecordErpExport);
+  RunTest('smoke: reserve a shipment for the ERP and release it', TestErpReservation);
   RunTest('smoke: download a file', TestDownloadFile);
   RunTest('smoke: read the organization and IsSandbox', TestOrganization);
   RunTest('smoke: a 404 is a typed exception', TestNotFound);
