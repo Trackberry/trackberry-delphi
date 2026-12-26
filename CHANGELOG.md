@@ -2,7 +2,9 @@
 
 Each entry names the API version the release pins; a release that moves the pin to a new API version says "breaking" at the top.
 
-## Unreleased
+## 0.3.0 (2026-12-26)
+
+API version `2026-10-01`.
 
 - ERP reservations: `ReserveShipmentForErp` sets a shipment aside before you enter it in the ERP, so that a second computer does not enter it too, and `ReleaseErpReservation` gives it back. `TRecordErpExportRequest` takes a `ReservationId`, which ends the reservation, and `TErpConsignment` and `TErpExport` have `Reservation`, the one that is open (`ReservationIsNull` when there is none). Reserving is optional.
 - Also regenerated from the API as it is now: a warehouse's receiving hours, time zone, delivery instructions, transit times and unloading mode, `empty_return` on the free time summary and `audience` on share links.
