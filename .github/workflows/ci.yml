@@ -51,7 +51,7 @@ jobs:
       - name: Restore Free Pascal (Windows)
         if: runner.os == 'Windows'
         id: lazarus-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}\installers\lazarus
           key: lazarus-stable-${{ runner.os }}-${{ runner.arch }}-v1
